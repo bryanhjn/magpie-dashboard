@@ -1,0 +1,38 @@
+# Local configuration and secrets
+frontend/public/config.js
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+
+# Private deployment artifacts
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.rar
+.tmp-magpie-src/
+
+# Local screenshots and agent notes
+frontend/demo-check.png
+frontend/narrow-check.png
+plans/
+memories/
+AGENTS.md
+
+# Dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+coverage/
+
+# Logs and editor/OS files
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

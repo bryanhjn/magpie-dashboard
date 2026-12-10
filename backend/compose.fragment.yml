@@ -1,0 +1,36 @@
+# 把 magpie-watch 贴进极空间上已有的 Magpie compose。
+# 不要给 magpie-watch 写 ports 或 networks。它和 magpie 共用网络命名空间，
+# 这样访问 http://127.0.0.1:3425 才是本机回环，才能读到 trace。
+#
+# 在 magpie 服务已有的 ports 里追加一行，不要改 3425 和 3430。
+# 局域网要打开看板：
+#   ports:
+#     - "3480:3480"
+# 只给宿主机本机（cloudflared 也在本机）时，改成 "127.0.0.1:3480:3480"。
+#
+# 构建镜像（在本目录）：
+#   docker build -t magpie-watch:local .
+#
+# Cloudflare 另开一个主机名，指向 127.0.0.1:3480。不要复用指向 3425 或 3430 的隧道。
+# WATCH_TOKEN 用部署环境注入，不要写进仓库。
+
+services:
+  magpie-watch:
+    image: magpie-watch:local
+    network_mode: "service:magpie"
+    depends_on:
+      - magpie
+    environment:
+      TZ: Asia/Shanghai
+      WATCH_TOKEN: ${WATCH_TOKEN}
+      WATCH_ADDR: 0.0.0.0:3480
+      MAGPIE_URL: http://127.0.0.1:3425
+      WATCH_ALLOW_ORIGIN: ${WATCH_ALLOW_ORIGIN:-*}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

@@ -1,0 +1,13 @@
+{
+  "name": "magpie-watch",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "verify": "node scripts/verify-live.js"
+  }
+}
