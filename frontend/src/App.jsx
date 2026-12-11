@@ -376,19 +376,17 @@ function RouteCard({ route, context, last = false, tabs = null }) {
             <span className="text-neutral-500 dark:text-white/55">
               {[formatModel(route.provider), formatModel(route.agent)].filter((item) => item !== '—').join(' · ') || '—'}
             </span>
-            {last ? (
-              <>
-                <span aria-hidden className="text-neutral-400 dark:text-white/35">·</span>
-                <span className="whitespace-nowrap text-neutral-500 dark:text-white/55">{formatClock(route.time)}</span>
-              </>
-            ) : null}
           </p>
         </div>
-        {!last ? (
-          <GlassBadge className="w-14 shrink-0 bg-emerald-500" dotColor="#ffffff" speed={0.22}>
+        {last ? (
+          <GlassBadge still className="h-[25px]! w-14! shrink-0 bg-neutral-600!" speed={0}>
+            {formatClock(route.time)}
+          </GlassBadge>
+        ) : (
+          <GlassBadge className="w-14! shrink-0 bg-emerald-500!" dotColor="#ffffff" speed={0.22} hoverBoost={false}>
             实时
           </GlassBadge>
-        ) : null}
+        )}
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         <Phase phase={route.phase} routeId={route.id} replay={!last} />

@@ -25,6 +25,10 @@ export type GlassBadgeProps = {
   dotColor?: string
   /** Loops per second at rest. */
   speed?: number
+  /** Draw the text once, centred, instead of scrolling it. */
+  still?: boolean
+  /** Speed the flow up while the pointer is on the badge's parent. Default true. */
+  hoverBoost?: boolean
   /** Opacity of the tint over the backdrop (0–1). */
   tint?: number
   className?: string
@@ -35,7 +39,15 @@ const OPTICS = (OPTION_UNITS * 1.35) / 120
 const HOVER_SPEED = 3.5
 const HOVER_ACCEL = 1.6
 
-export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, className = '' }: GlassBadgeProps) {
+export function GlassBadge({
+  children,
+  dotColor,
+  speed = 0.4,
+  still: fixedStill = false,
+  hoverBoost = true,
+  tint = 0.82,
+  className = '',
+}: GlassBadgeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -82,7 +94,8 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       visible: false,
       step: (dt, reduced) => {
         still = reduced
-        if (reduced || !view.visible) return false
+        // `fixedStill` 只停滚动，不走 reduced-motion 的扁平渲染，玻璃轮廓才和滚动时一致。
+        if (still || fixedStill || !view.visible) return false
         rate += ((hovered ? HOVER_SPEED : 1) - rate) * Math.min(1, dt * HOVER_ACCEL)
         offset += dt * speed * rate
         return true
@@ -160,9 +173,10 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
               back.textBaseline = 'middle'
               back.fillStyle = ink
               const mid = h / 2 + 0.5
-              if (still) {
+              if (still || fixedStill) {
                 back.textAlign = 'center'
-                back.fillText(children, w / 2, mid)
+                // 数字字形（如 23:41）的下沉比拉丁字母少，基线按视觉微调。
+                back.fillText(children, w / 2, mid + 0.5)
                 return
               }
               const tw = back.measureText(children).width + 12
@@ -228,19 +242,23 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
     const leave = () => {
       hovered = false
     }
-    parent?.addEventListener('pointerenter', enter)
-    parent?.addEventListener('pointerleave', leave)
+    if (hoverBoost) {
+      parent?.addEventListener('pointerenter', enter)
+      parent?.addEventListener('pointerleave', leave)
+    }
     engine.add(view)
     return () => {
       engine.remove(view)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       io.disconnect()
       ro.disconnect()
-      parent?.removeEventListener('pointerenter', enter)
-      parent?.removeEventListener('pointerleave', leave)
+      if (hoverBoost) {
+        parent?.removeEventListener('pointerenter', enter)
+        parent?.removeEventListener('pointerleave', leave)
+      }
       delete host.dataset.glassReady
     }
-  }, [children, dotColor, speed, tint])
+  }, [children, dotColor, speed, tint, fixedStill, hoverBoost])
 
   return (
     <span
@@ -258,7 +276,7 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       <span
         aria-hidden
         data-glass-fallback=""
-        className="flex w-full overflow-hidden rounded-full [mask-image:linear-gradient(to_right,transparent,#000_18%,#000_82%,transparent)] motion-reduce:hidden"
+        className={`${fixedStill ? 'hidden' : 'flex motion-reduce:hidden'} w-full overflow-hidden rounded-full [mask-image:linear-gradient(to_right,transparent,#000_18%,#000_82%,transparent)]`}
       >
         <span data-glass-marquee="" className="flex w-max shrink-0 items-center">
           {Array.from({ length: 4 }, (_, i) => (
@@ -269,7 +287,11 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
           ))}
         </span>
       </span>
-      <span aria-hidden data-glass-fallback="" className="hidden w-full text-center motion-reduce:block">
+      <span
+        aria-hidden
+        data-glass-fallback=""
+        className={`${fixedStill ? 'flex' : 'hidden motion-reduce:flex'} w-full items-center justify-center`}
+      >
         {children}
       </span>
     </span>
