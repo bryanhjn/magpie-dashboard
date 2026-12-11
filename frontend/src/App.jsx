@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GlassBadge } from '@/components/liquid-glass/glass-badge';
 import { GlassCard } from '@/components/liquid-glass/glass-card';
+import { GlassLens } from '@/components/liquid-glass/glass-lens';
 import { applyWatchEvent, consumeEvents } from './events.js';
 
 const FLOW = [
@@ -21,13 +22,13 @@ const PHASE_LABELS = {
 
 
 export function App() {
-  const { baseUrl, token } = pickTarget(window.WATCH_CONFIG || {});
+  const { baseUrl, token, sameOrigin } = pickTarget(window.WATCH_CONFIG || {});
   const [state, setState] = useState(null);
-  const [link, setLink] = useState(baseUrl && token ? 'connecting' : 'missing');
+  const [link, setLink] = useState(sameOrigin || (baseUrl && token) ? 'connecting' : 'missing');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!baseUrl || !token) return undefined;
+    if (!sameOrigin && (!baseUrl || !token)) return undefined;
     let stopped = false;
     let controller;
     async function connect() {
@@ -37,7 +38,7 @@ export function App() {
           setLink('connecting');
           setError('');
           const response = await fetch(baseUrl + '/api/events', {
-            headers: { Authorization: `Bearer ${token}` },
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             signal: controller.signal,
           });
           if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
@@ -68,7 +69,7 @@ export function App() {
       stopped = true;
       controller?.abort();
     };
-  }, [baseUrl, token]);
+  }, [baseUrl, token, sameOrigin]);
 
   const context = useMemo(() => {
     const map = new Map();
@@ -86,8 +87,8 @@ export function App() {
   const lastRoute = (state?.routes?.recent || [])[0] || null;
 
   return (
-    <div className="relative min-h-screen overflow-hidden text-neutral-900 dark:text-white">
-      <PageGrid />
+    <div className="relative min-h-screen text-neutral-900 dark:text-white">
+      <PageBackdrop />
       <main className="relative z-10 mx-auto grid max-w-6xl gap-6 px-5 py-8 min-[900px]:grid-cols-[minmax(0,1fr)_19rem]">
         {problems.length > 0 && (
           <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 min-[900px]:col-span-2 dark:bg-black/35 dark:text-amber-100">
@@ -96,19 +97,19 @@ export function App() {
           </p>
         )}
 
-        <section className="grid content-start gap-4" aria-label="在途路由">
+        <section className="flex flex-col gap-4" aria-label="在途路由">
           {routes.length > 0 ? (
-            routes.map((route) => <RouteCard key={route.id} route={route} context={context.get(route.id)} />)
+            <LiveRoutes routes={routes} context={context} />
           ) : lastRoute ? (
             <RouteCard route={lastRoute} context={null} last />
           ) : (
-            <GlassCard blur={1} className="rounded-[28px] p-6">
+            <GlassCard blur={1} className="flex-1 rounded-[28px] p-6">
               <p className="text-lg">现在没有在途请求</p>
             </GlassCard>
           )}
         </section>
 
-        <GlassCard blur={1} className="h-fit rounded-[28px] p-6 min-[900px]:sticky min-[900px]:top-6" role="group" aria-label="今天的 token">
+        <GlassCard blur={1} className="h-fit rounded-[28px] p-6" role="group" aria-label="今天的 token">
           <p className="text-sm text-neutral-500 dark:text-white/70">今天</p>
           <div className="mt-2 flex items-end gap-1.5">
             <p className="text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums">{formatTokens(today.total)}</p>
@@ -168,7 +169,7 @@ export function App() {
   );
 }
 
-const CELL = 40;
+const GRID_CELL = 40;
 
 function pickTarget(config) {
   const host = window.location.hostname;
@@ -176,45 +177,61 @@ function pickTarget(config) {
   const preferred = config.baseUrl === 'auto'
     ? (onThisMachine ? config.local : config.remote) || {}
     : config;
+  // sameOrigin: the page is served by the dashboard container, which proxies
+  // /api to the companion service and adds the token itself.
+  if (preferred.sameOrigin) return { baseUrl: '', token: '', sameOrigin: true };
   return {
     baseUrl: String(preferred.baseUrl || '').replace(/\/$/, ''),
     token: String(preferred.token || ''),
+    sameOrigin: false,
   };
 }
 
-function PageGrid() {
-  const frame = useRef(null);
-  const [box, setBox] = useState({ cols: 1, rows: 1 });
+// 固定的方格线底图。用 canvas 而不是 CSS 渐变平铺：取景时超过 400 个平铺块会被
+// 整个丢掉，玻璃里就看不见线。fixed 让它不随内容滚动。
+function PageBackdrop() {
+  const canvasRef = useRef(null);
   useEffect(() => {
-    const node = frame.current?.parentElement;
-    if (!node) return undefined;
-    const measure = () => {
-      setBox({
-        cols: Math.ceil(node.clientWidth / CELL) + 1,
-        rows: Math.ceil(node.clientHeight / CELL) + 1,
-      });
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    let queued = 0;
+    const paint = () => {
+      queued = 0;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (!width || !height) return;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const nextWidth = Math.round(width * ratio);
+      const nextHeight = Math.round(height * ratio);
+      if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+        canvas.width = nextWidth;
+        canvas.height = nextHeight;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = document.documentElement.classList.contains('dark')
+        ? 'rgba(255, 255, 255, 0.22)'
+        : 'rgba(0, 0, 0, 0.25)';
+      for (let x = 0; x < width; x += GRID_CELL) ctx.fillRect(x, 0, 1, height);
+      for (let y = 0; y < height; y += GRID_CELL) ctx.fillRect(0, y, width, 1);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
+    const schedule = () => {
+      if (!queued) queued = requestAnimationFrame(paint);
+    };
+    schedule();
+    const resize = new ResizeObserver(schedule);
+    resize.observe(canvas);
+    const theme = new MutationObserver(schedule);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      resize.disconnect();
+      theme.disconnect();
+      if (queued) cancelAnimationFrame(queued);
+    };
   }, []);
-  const cells = [];
-  for (let index = 0; index < box.cols * box.rows; index += 1) {
-    cells.push(
-      <span key={index} className="relative size-10">
-        <span className="absolute inset-x-0 top-0 h-px bg-black/25 dark:bg-white/22" />
-        <span className="absolute inset-y-0 left-0 w-px bg-black/25 dark:bg-white/22" />
-      </span>,
-    );
-  }
-  return (
-    <div ref={frame} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div className="grid" style={{ gridTemplateColumns: `repeat(${box.cols}, ${CELL}px)` }}>
-        {cells}
-      </div>
-    </div>
-  );
+  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 h-full w-full" />;
 }
 
 // 顶栏已经去掉，切换按钮以后放到别处时直接用这个 hook。
@@ -240,7 +257,59 @@ function Stat({ label, value }) {
   );
 }
 
-function RouteCard({ route, context, last = false }) {
+function LiveRoutes({ routes, context }) {
+  const [picked, setPicked] = useState(null);
+  const selectedId = routes.some((route) => route.id === picked) ? picked : routes[0].id;
+  const route = routes.find((item) => item.id === selectedId) || routes[0];
+  return (
+    <RouteCard
+      route={route}
+      context={context.get(route.id)}
+      tabs={routes.length > 1 ? <RouteTabs routes={routes} value={selectedId} onChange={setPicked} /> : null}
+    />
+  );
+}
+
+function RouteTabs({ routes, value, onChange }) {
+  return (
+    <div
+      data-glass-host=""
+      role="tablist"
+      aria-label="在途请求"
+      className="relative isolate inline-flex max-w-full flex-wrap items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
+    >
+      <GlassLens value={value} />
+      {routes.map((route, index) => {
+        const selected = route.id === value;
+        return (
+          <button
+            key={route.id}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onChange(route.id)}
+            className={`relative inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] ${
+              selected
+                ? 'text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
+                : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+            }`}
+          >
+            {selected && (
+              <span
+                aria-hidden
+                data-glass-highlight=""
+                className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700"
+              />
+            )}
+            <span className="relative z-20">请求 {index + 1}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RouteCard({ route, context, last = false, tabs = null }) {
   const shown = context || route.context || null;
   const ratio = typeof shown?.ratio === 'number' ? shown.ratio : null;
   const width = ratio === null ? 0 : Math.max(0, Math.min(ratio, 1)) * 100;
@@ -250,12 +319,13 @@ function RouteCard({ route, context, last = false }) {
   return (
     <GlassCard
       blur={1}
-      className="rounded-[28px] p-5"
+      className="flex-1 rounded-[28px] p-5"
       role="group"
       aria-label={route.account || route.model || route.id}
     >
+      {tabs ? <div className="mb-4">{tabs}</div> : null}
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-2xl font-semibold tracking-tight">{route.account || '还没落到账号'}</p>
           </div>
@@ -285,7 +355,7 @@ function RouteCard({ route, context, last = false }) {
           <div className="mb-1 flex justify-between text-sm text-neutral-600 dark:text-white/70">
             <span>上下文</span>
             <span className="tabular-nums">
-              {`${formatTokens(shown.tokens)} / ${formatTokens(shown.window)}`}
+              {`${formatContext(shown.tokens)} / ${formatContext(shown.window)}`}
               {percent ? ` · ${percent}` : ''}
             </span>
           </div>
@@ -388,6 +458,20 @@ function formatTokens(value) {
   const wan = value / 10000;
   const digits = abs >= 1000000 ? 1 : 2;
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(wan) + '万';
+}
+
+function formatContext(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  if (abs >= 1000000) {
+    const millions = value / 1000000;
+    return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: millions >= 10 ? 1 : 2 }).format(millions)}M`;
+  }
+  if (abs >= 1000) {
+    const thousands = value / 1000;
+    return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: thousands >= 100 ? 0 : 1 }).format(thousands)}K`;
+  }
+  return new Intl.NumberFormat('zh-CN').format(Math.round(value));
 }
 
 function formatCount(value) {

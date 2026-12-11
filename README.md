@@ -92,6 +92,19 @@ docker build -t magpie-watch:local .
 
 `WATCH_TOKEN` 应由部署环境注入，不要写进 compose 文件或仓库。
 
+### 网页镜像
+
+网页也可以放进同一个 compose，对外只开一个端口：
+
+```powershell
+cd frontend
+npm.cmd run build
+```
+
+打包和导入用仓库根目录的 `magpie-dashboard-web.tar`（标签 `magpie-dashboard-web:local`）。合并 `frontend/compose.fragment.yml`，同样使用 `network_mode: "service:magpie"`，把 `3481` 加到 Magpie 服务的 ports 里。
+
+网页容器会托管页面并把 `/api/*` 代理到 `127.0.0.1:3480`，令牌由 `WATCH_TOKEN` 在服务端注入，浏览器拿不到。
+
 ## 测试
 
 ```powershell

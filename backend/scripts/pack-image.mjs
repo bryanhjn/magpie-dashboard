@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Rebuild magpie-watch.tar without a Docker daemon.
-// Takes an existing image tar as the base, replaces its app layer with the
-// current backend/package.json and backend/src, then rewrites the manifest.
+// Takes an existing image tar as the base, replaces its app layer with a staged
+// /app tree, then rewrites the manifest.
+//
+//   node backend/scripts/pack-image.mjs --base magpie-watch.tar --out magpie-watch.tar
+//   node backend/scripts/pack-image.mjs --base magpie-watch.tar --out web.tar \
+//     --tag magpie-dashboard-web:local --stage .tmp-web --cmd node --cmd server.mjs \
+//     --port 3481
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,6 +26,30 @@ function arg(name, fallback) {
 const baseTar = path.resolve(arg('base', path.join(repoDir, 'magpie-watch.tar')));
 const outTar = path.resolve(arg('out', baseTar));
 const tag = arg('tag', 'magpie-watch:local');
+const stageDir = arg('stage', '');
+
+function args(name) {
+  const values = [];
+  for (let index = 0; index < process.argv.length; index += 1) {
+    if (process.argv[index] === '--' + name && index + 1 < process.argv.length) values.push(process.argv[index + 1]);
+  }
+  return values;
+}
+
+function pairs(name) {
+  return args(name).map((item) => {
+    const at = item.indexOf('=');
+    if (at <= 0) throw new Error('--' + name + ' expects key=value: ' + item);
+    return [item.slice(0, at), item.slice(at + 1)];
+  });
+}
+
+const cmd = args('cmd');
+const workdir = arg('workdir', '');
+const user = arg('user', '');
+const ports = args('port');
+const envPairs = pairs('env');
+const labelPairs = pairs('label');
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: 'inherit', ...options });
@@ -87,7 +116,7 @@ try {
   const imageDir = path.join(workDir, 'image');
   const rootDir = path.join(workDir, 'root');
   fs.mkdirSync(imageDir);
-  fs.mkdirSync(path.join(rootDir, 'app', 'src'), { recursive: true });
+  fs.mkdirSync(path.join(rootDir, 'app'), { recursive: true });
 
   run('tar', ['-xf', baseTar, '-C', imageDir]);
 
@@ -96,10 +125,15 @@ try {
   const entry = manifest[0];
   const oldLayer = entry.Layers[entry.Layers.length - 1];
 
-  fs.copyFileSync(path.join(backendDir, 'package.json'), path.join(rootDir, 'app', 'package.json'));
-  for (const name of fs.readdirSync(path.join(backendDir, 'src'))) {
-    if (!name.endsWith('.js')) continue;
-    fs.copyFileSync(path.join(backendDir, 'src', name), path.join(rootDir, 'app', 'src', name));
+  if (stageDir) {
+    fs.cpSync(path.resolve(stageDir), path.join(rootDir, 'app'), { recursive: true });
+  } else {
+    fs.mkdirSync(path.join(rootDir, 'app', 'src'), { recursive: true });
+    fs.copyFileSync(path.join(backendDir, 'package.json'), path.join(rootDir, 'app', 'package.json'));
+    for (const name of fs.readdirSync(path.join(backendDir, 'src'))) {
+      if (!name.endsWith('.js')) continue;
+      fs.copyFileSync(path.join(backendDir, 'src', name), path.join(rootDir, 'app', 'src', name));
+    }
   }
 
   const layerTar = path.join(workDir, 'layer.tar');
@@ -114,9 +148,26 @@ try {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.rootfs.diff_ids[config.rootfs.diff_ids.length - 1] = 'sha256:' + layerDiffId;
   config.created = new Date().toISOString();
+  if (cmd.length > 0) config.config.Cmd = cmd;
+  if (workdir) config.config.WorkingDir = workdir;
+  if (user) config.config.User = user;
+  if (ports.length > 0) {
+    config.config.ExposedPorts = Object.fromEntries(ports.map((port) => [port + '/tcp', {}]));
+  }
+  if (envPairs.length > 0) {
+    const kept = new Map(config.config.Env.map((item) => {
+      const at = item.indexOf('=');
+      return [item.slice(0, at), item.slice(at + 1)];
+    }));
+    for (const [key, value] of envPairs) kept.set(key, value);
+    config.config.Env = [...kept].map(([key, value]) => key + '=' + value);
+  }
+  if (labelPairs.length > 0) {
+    config.config.Labels = { ...(config.config.Labels || {}), ...Object.fromEntries(labelPairs) };
+  }
   const lastHistory = config.history[config.history.length - 1];
   lastHistory.created = config.created;
-  lastHistory.created_by = 'COPY package.json ./ # buildkit';
+  lastHistory.created_by = 'COPY ' + (stageDir ? path.basename(path.resolve(stageDir)) : 'package.json') + ' ./ # buildkit';
   lastHistory.comment = 'buildkit.dockerfile.v0';
 
   const configText = JSON.stringify(config);

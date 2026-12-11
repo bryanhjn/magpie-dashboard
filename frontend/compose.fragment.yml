@@ -1,0 +1,32 @@
+# 看板网页。和 magpie-watch 放在同一个 compose 里。
+# 它只对外提供网页和 /api 代理，浏览器不会拿到 WATCH_TOKEN。
+#
+# 导入镜像：
+#   docker load -i magpie-dashboard-web.tar
+#
+# 和 magpie-watch 一样共用 magpie 的网络命名空间，所以：
+#   - 不要给本服务写 ports 或 networks；
+#   - 端口加到 magpie 服务的 ports 里：- "3481:3481"；
+#   - WATCH_UPSTREAM 用 127.0.0.1，那是同一个命名空间里的伴生程序。
+
+services:
+  magpie-dashboard-web:
+    image: magpie-dashboard-web:local
+    container_name: magpie-dashboard-web
+    network_mode: "service:magpie"
+    restart: unless-stopped
+    depends_on:
+      - magpie-watch
+    environment:
+      TZ: Asia/Shanghai
+      HOST: 0.0.0.0
+      PORT: "3481"
+      WATCH_UPSTREAM: http://127.0.0.1:3480
+      WATCH_TOKEN: ${WATCH_TOKEN}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
