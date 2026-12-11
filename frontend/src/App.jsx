@@ -8,17 +8,45 @@ const FLOW = [
   ['started', '开始'],
   ['attempt', '请求中'],
   ['responding', '响应中'],
-  ['attempt_done', '换路'],
+  ['done', '完成'],
 ];
 
 const PHASE_LABELS = {
   started: '开始',
   attempt: '请求中',
   responding: '响应中',
-  attempt_done: '换路',
+  attempt_done: '请求中',
   done: '完成',
   dropped: '已丢弃',
 };
+
+// 「换路」只是上一次尝试结束、下一次还没发出，对外仍算「请求中」。
+function normalizePhase(phase) {
+  return phase === 'attempt_done' ? 'attempt' : phase;
+}
+
+// 从 from 到 to 需要依次经过的阶段，未知阶段直接跳过去。
+function phasePath(from, to) {
+  const start = FLOW.findIndex(([id]) => id === from);
+  const end = FLOW.findIndex(([id]) => id === to);
+  if (start < 0 || end < 0 || end <= start) return end === start ? [] : [to];
+  return FLOW.slice(start + 1, end + 1).map(([id]) => id);
+}
+
+// 每个阶段至少停留这么久，透镜动画播完再进下一个。
+const PHASE_STEP_MIN = 700;
+
+// 已经结束的阶段不需要再播放入场动画。
+function isSettled(phase) {
+  return phase === 'done' || phase === 'dropped';
+}
+
+const PERIODS = [
+  ['today', '今天'],
+  ['7d', '7天'],
+  ['30d', '30天'],
+  ['all', '全部'],
+];
 
 
 export function App() {
@@ -80,7 +108,8 @@ export function App() {
     () => [...(state?.routes?.items || [])].sort((a, b) => String(b.time || '').localeCompare(String(a.time || ''))),
     [state],
   );
-  const today = tokenParts(state?.usage?.summaries?.today);
+  const [period, setPeriod] = useState('today');
+  const summary = tokenParts(state?.usage?.summaries?.[period]);
   const fxRate = state?.fx?.cny_per_usd;
   const recent = (state?.usage?.requests?.rows || []).slice(0, 30);
   const problems = problemList(state?.status, link);
@@ -89,7 +118,7 @@ export function App() {
   return (
     <div className="relative min-h-screen text-neutral-900 dark:text-white">
       <PageBackdrop />
-      <main className="relative z-10 mx-auto grid max-w-6xl gap-6 px-5 py-8 min-[900px]:grid-cols-[minmax(0,1fr)_19rem]">
+      <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-3 p-3 min-[900px]:grid-cols-[minmax(0,1fr)_16rem]">
         {problems.length > 0 && (
           <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 min-[900px]:col-span-2 dark:bg-black/35 dark:text-amber-100">
             {problems.join(' · ')}
@@ -97,44 +126,47 @@ export function App() {
           </p>
         )}
 
-        <section className="flex flex-col gap-4" aria-label="在途路由">
-          {routes.length > 0 ? (
-            <LiveRoutes routes={routes} context={context} />
-          ) : lastRoute ? (
-            <RouteCard route={lastRoute} context={null} last />
-          ) : (
-            <GlassCard blur={1} className="flex-1 rounded-[28px] p-6">
-              <p className="text-lg">现在没有在途请求</p>
-            </GlassCard>
-          )}
+        <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-3" aria-label="在途路由">
+          <div className="flex min-w-0 flex-col gap-3 min-[900px]:col-span-2">
+            {routes.length > 0 || lastRoute ? (
+              <LiveRoutes routes={routes} context={context} fallback={lastRoute} />
+            ) : (
+              <GlassCard blur={1} className="flex-1 rounded-[28px] p-5">
+                <p className="text-lg">现在没有在途请求</p>
+              </GlassCard>
+            )}
+          </div>
+          <GlassCard blur={1} className="hidden rounded-[28px] p-4 min-[900px]:block" aria-hidden="true" />
         </section>
 
-        <GlassCard blur={1} className="h-fit rounded-[28px] p-6" role="group" aria-label="今天的 token">
-          <p className="text-sm text-neutral-500 dark:text-white/70">今天</p>
-          <div className="mt-2 flex items-end gap-1.5">
-            <p className="text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums">{formatTokens(today.total)}</p>
-            <span className="shrink-0 pb-1 text-xs whitespace-nowrap text-neutral-500 dark:text-white/55">含缓存</span>
+        <GlassCard blur={1} className="h-full rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
+          <div className="flex justify-center">
+            <PeriodTabs value={period} onChange={setPeriod} />
           </div>
-          <dl className="mt-5 flex flex-wrap gap-x-5 gap-y-3 text-sm">
-            <Stat label="输入" value={today.input} />
-            <Stat label="输出" value={today.output} />
-            <Stat label="读缓存" value={today.cacheRead} />
+          <div className="mt-2 flex items-end justify-between gap-2">
+            <p className="min-w-0 text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><TokenText value={summary.total} /></p>
+            <span className="shrink-0 translate-y-[4px] text-lg whitespace-nowrap tabular-nums text-neutral-500 dark:text-white/70">
+              {formatCost(summary.cost, fxRate)}
+            </span>
+          </div>
+          <dl className="mt-3 grid grid-cols-4 gap-x-2 text-sm">
+            <Stat label="输入" value={summary.input} />
+            <Stat label="输出" value={summary.output} />
+            <Stat label="读缓存" value={summary.cacheRead} />
+            <Stat label="命中率" text={formatHitRate(summary.hitRate)} />
           </dl>
-          <p className="mt-4 text-sm text-neutral-500 dark:text-white/70">
-            {formatCount(today.calls)} 次 · 费用 {formatCost(today.cost, fxRate)}
-          </p>
-          <div className="mt-5">
-            <HourBars points={today.series} />
+          <div className="mt-3">
+            <UsageBars points={summary.series} period={period} />
           </div>
         </GlassCard>
 
-        <GlassCard blur={1} className="rounded-[28px] p-5 min-[900px]:col-span-2">
+        <GlassCard blur={1} className="rounded-[28px] p-4 min-[900px]:col-span-2">
           <h2 className="text-sm font-semibold text-neutral-800 dark:text-white/85">近期调用</h2>
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-2 overflow-x-auto">
               {recent.length === 0 ? (
                 <p className="text-sm text-neutral-500 dark:text-white/60">这次启动之后还没有新完成的调用</p>
               ) : (
-                <table className="w-full min-w-[46rem] border-separate border-spacing-y-2 text-left text-sm">
+                <table className="w-full min-w-[40rem] border-separate border-spacing-y-1 text-left text-sm">
                   <thead className="text-neutral-500 dark:text-white/50">
                     <tr>
                       <th className="font-medium">时间</th>
@@ -150,12 +182,12 @@ export function App() {
                       <tr key={row.id} className="text-neutral-800 dark:text-white/85">
                         <td className="pr-4 whitespace-nowrap">{formatTime(row.time)}</td>
                         <td className="pr-4">
-                          <span className={row.failed ? 'text-rose-700 dark:text-rose-200' : ''}>{row.model || row.served || '—'}</span>
-                          <span className="ml-2 text-neutral-400 dark:text-white/45">{row.provider || ''}</span>
+                          <span className={row.failed ? 'text-rose-700 dark:text-rose-200' : ''}>{formatModel(row.model || row.served)}</span>
+                          <span className="ml-2 text-neutral-400 dark:text-white/45">{formatModel(row.provider)}</span>
                         </td>
-                        <td className="pr-4 tabular-nums">{formatTokens(row.input)}</td>
-                        <td className="pr-4 tabular-nums">{formatTokens(row.output)}</td>
-                        <td className="pr-4 tabular-nums">{formatTokens((row.cache_read || 0) + (row.cache_write || 0))}</td>
+                        <td className="pr-4 tabular-nums"><TokenText value={row.input} unitClassName="font-normal" /></td>
+                        <td className="pr-4 tabular-nums"><TokenText value={row.output} unitClassName="font-normal" /></td>
+                        <td className="pr-4 tabular-nums"><TokenText value={(row.cache_read || 0) + (row.cache_write || 0)} unitClassName="font-normal" /></td>
                         <td className="whitespace-nowrap">{formatMs(row.ms) || '—'}</td>
                       </tr>
                     ))}
@@ -169,7 +201,7 @@ export function App() {
   );
 }
 
-const GRID_CELL = 40;
+const GRID_CELL = 28;
 
 function pickTarget(config) {
   const host = window.location.hostname;
@@ -248,23 +280,26 @@ export function useTheme() {
   return [theme, setTheme];
 }
 
-function Stat({ label, value }) {
+function Stat({ label, value, text }) {
   return (
     <div>
       <dt className="text-neutral-500 dark:text-white/55">{label}</dt>
-      <dd className="mt-0.5 tabular-nums">{formatTokens(value)}</dd>
+      <dd className="mt-0.5 whitespace-nowrap tabular-nums">{text ?? <TokenText value={value} unitClassName="font-normal" />}</dd>
     </div>
   );
 }
 
-function LiveRoutes({ routes, context }) {
+function LiveRoutes({ routes, context, fallback }) {
   const [picked, setPicked] = useState(null);
-  const selectedId = routes.some((route) => route.id === picked) ? picked : routes[0].id;
-  const route = routes.find((item) => item.id === selectedId) || routes[0];
+  const last = routes.length === 0;
+  const route = last ? fallback : routes.find((item) => item.id === picked) || routes[0];
+  if (!route) return null;
+  const selectedId = last ? fallback.id : route.id;
   return (
     <RouteCard
       route={route}
-      context={context.get(route.id)}
+      context={last ? null : context.get(route.id)}
+      last={last}
       tabs={routes.length > 1 ? <RouteTabs routes={routes} value={selectedId} onChange={setPicked} /> : null}
     />
   );
@@ -316,103 +351,303 @@ function RouteCard({ route, context, last = false, tabs = null }) {
   const percent = ratio === null ? null : `${Math.round(ratio * 1000) / 10}%`;
   const elapsed = formatMs(route.ms);
   const firstToken = formatMs(route.ttft_ms);
+  const meta = [
+    route.fallback ? '回退' : '',
+    route.failed ? '失败' : '',
+    `耗时 ${elapsed || '—s'}`,
+    `首字 ${firstToken || '—s'}`,
+  ].filter(Boolean);
   return (
     <GlassCard
       blur={1}
-      className="flex-1 rounded-[28px] p-5"
+      className="flex-1 rounded-[28px] p-4"
       role="group"
       aria-label={route.account || route.model || route.id}
     >
-      {tabs ? <div className="mb-4">{tabs}</div> : null}
+      {tabs ? <div className="mb-3">{tabs}</div> : null}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-2xl font-semibold tracking-tight">{route.account || '还没落到账号'}</p>
+            <p className="-mt-[5px] text-2xl font-semibold tracking-tight">{formatModel(route.model)}</p>
           </div>
-          <p className="mt-1 text-sm text-neutral-600 dark:text-white/75">{route.model || '—'}</p>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-white/55">
-            {[route.provider, route.agent].filter(Boolean).join(' · ') || '—'}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-neutral-600 dark:text-white/75">
+            <span>{route.account || '还没落到账号'}</span>
+            <span aria-hidden className="text-neutral-400 dark:text-white/35">·</span>
+            <span className="text-neutral-500 dark:text-white/55">
+              {[formatModel(route.provider), formatModel(route.agent)].filter((item) => item !== '—').join(' · ') || '—'}
+            </span>
+            {last ? (
+              <>
+                <span aria-hidden className="text-neutral-400 dark:text-white/35">·</span>
+                <span className="whitespace-nowrap text-neutral-500 dark:text-white/55">{formatClock(route.time)}</span>
+              </>
+            ) : null}
           </p>
         </div>
         {!last ? (
           <GlassBadge className="w-14 shrink-0 bg-emerald-500" dotColor="#ffffff" speed={0.22}>
             实时
           </GlassBadge>
-        ) : (
-          <p className="text-sm whitespace-nowrap text-neutral-500 dark:text-white/55">{formatTime(route.time)}</p>
-        )}
+        ) : null}
       </div>
-      <Phase phase={route.phase} />
-      <p className="mt-3 text-sm text-neutral-600 dark:text-white/65">
-        第 {route.attempt || 1} 次
-        {route.fallback ? ' · 回退' : ''}
-        {route.failed ? ' · 失败' : ''}
-        {elapsed ? ` · ${elapsed}` : ''}
-        {firstToken ? ` · 首 token ${firstToken}` : ''}
-      </p>
-      {shown ? (
-        <div className="mt-4">
-          <div className="mb-1 flex justify-between text-sm text-neutral-600 dark:text-white/70">
-            <span>上下文</span>
-            <span className="tabular-nums">
-              {`${formatContext(shown.tokens)} / ${formatContext(shown.window)}`}
-              {percent ? ` · ${percent}` : ''}
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <Phase phase={route.phase} routeId={route.id} replay={!last} />
+        <p className="ml-auto min-w-0 text-right text-sm leading-5 text-neutral-600 dark:text-white/65">
+          {meta.map((item, index) => (
+            <span key={item} className="inline-block whitespace-nowrap">
+              {index > 0 ? <span aria-hidden className="mx-1 text-neutral-400 dark:text-white/35">·</span> : null}
+              {item}
             </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
-            <div className="h-full rounded-full bg-neutral-900 dark:bg-white" style={{ width: `${width}%` }} />
-          </div>
+          ))}
+        </p>
+      </div>
+      <div className="mt-3">
+        <div className="mb-1 flex justify-between text-sm text-neutral-600 dark:text-white/70">
+          <span>上下文窗口</span>
+          <span className="tabular-nums">
+            {shown
+              ? `${formatContext(shown.tokens)} / ${formatContext(shown.window)}${percent ? ` · ${percent}` : ''}`
+              : '—'}
+          </span>
         </div>
-      ) : null}
+        <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+          <div className="h-full rounded-full bg-neutral-900 dark:bg-white" style={{ width: `${width}%` }} />
+        </div>
+        <PromptParts parts={shown?.parts} />
+      </div>
     </GlassCard>
   );
 }
 
-function Phase({ phase }) {
-  const known = FLOW.some(([id]) => id === phase);
+const PROMPT_KINDS = {
+  system: { label: '系统提示词', color: '#8b5cf6' },
+  tools: { label: '工具', color: '#14b8a6' },
+  skills: { label: '技能', color: '#94a3b8' },
+  files: { label: '文件', color: '#84cc16' },
+  results: { label: '工具结果', color: '#d97706' },
+  chat: { label: '会话内容', color: '#3b82f6' },
+  upstream: { label: '上游缓存', color: '#9ca3af' },
+};
+
+function PromptParts({ parts }) {
+  const items = useMemo(() => {
+    const totals = new Map();
+    for (const part of parts || []) {
+      if (!part || !PROMPT_KINDS[part.kind]) continue;
+      // Magpie 把 AGENTS.md 之类的项目文件单列为 memory，展示时并入「文件」。
+      const kind = part.kind === 'memory' ? 'files' : part.kind;
+      totals.set(kind, (totals.get(kind) || 0) + Math.max(0, Number(part.tokens) || 0));
+    }
+    const list = [...totals].filter(([, tokens]) => tokens > 0);
+    const sum = list.reduce((total, [, tokens]) => total + tokens, 0);
+    return sum > 0 ? list.map(([kind, tokens]) => ({ ...PROMPT_KINDS[kind], kind, tokens, share: tokens / sum })) : [];
+  }, [parts]);
+  // 图例固定两行（6 格），没有数据时用空槽占位，卡片高度不会随数据出现而跳动。
+  const slots = Array.from({ length: Math.max(6, items.length) }, (_, index) => items[index] || null);
   return (
-    <div className="mt-4 flex flex-wrap gap-2 text-sm">
-      {FLOW.map(([id, label]) => (
-        <span
-          key={id}
-          className={id === phase ? 'rounded-full bg-black/8 px-2.5 py-0.5 font-medium text-neutral-900 dark:bg-white/15 dark:text-white' : 'px-2.5 py-0.5 text-neutral-400 dark:text-white/35'}
-        >
-          {label}
-        </span>
-      ))}
-      {!known && phase && (
-        <span className="rounded-full bg-black/8 px-2.5 py-0.5 font-medium text-neutral-900 dark:bg-white/15 dark:text-white">
-          {PHASE_LABELS[phase] || phase}
-        </span>
-      )}
+    <div className="mt-1.5" aria-label="提示词构成">
+      <p className="text-sm text-neutral-600 dark:text-white/70">提示词构成</p>
+      <div className="mt-1 flex h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15" aria-hidden="true">
+        {items.map((item) => (
+          <span key={item.kind} style={{ flexGrow: item.tokens, flexBasis: 0, backgroundColor: item.color }} />
+        ))}
+      </div>
+      <div className="mt-1 grid auto-rows-[16.5px] grid-cols-3 gap-x-2 gap-y-1 text-[11px] text-neutral-500 dark:text-white/55">
+        {slots.map((item, index) => (
+          <span
+            key={item?.kind || `empty-${index}`}
+            className="flex items-center gap-1 whitespace-nowrap tabular-nums"
+          >
+            {item ? (
+              <>
+                <span className="size-2 rounded-sm" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                {item.label} {formatShare(item.share)}
+              </>
+            ) : null}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
 
-function HourBars({ points }) {
+function formatShare(value) {
+  const percent = value * 100;
+  return `${percent >= 10 || percent === 0 ? Math.round(percent) : Math.round(percent * 10) / 10}%`;
+}
+
+// 阶段按顺序播放：状态跳得再快，也先走完中间每一步，透镜动画不会被打断。
+function usePhaseSequence(target, routeId, replay) {
+  const normalized = normalizePhase(target) || 'started';
+  const settled = !replay && isSettled(normalized);
+  const [shown, setShown] = useState(() => (settled ? normalized : 'started'));
+  const shownRef = useRef(shown);
+  const queue = useRef([]);
+  const timer = useRef(0);
+  const routeRef = useRef(null);
+
+  useEffect(() => {
+    // 新请求一律从「开始」起播，哪怕第一次拿到的阶段已经靠后。
+    const isNewRoute = routeRef.current !== routeId;
+    if (isNewRoute) {
+      routeRef.current = routeId;
+      clearTimeout(timer.current);
+      timer.current = 0;
+      // 回看最近一条已完成的路由时直接显示终态，不重播整段动画。
+      const begin = !replay && isSettled(normalized) ? normalized : 'started';
+      shownRef.current = begin;
+      setShown(begin);
+      queue.current = phasePath(begin, normalized);
+    } else {
+      const current = shownRef.current;
+      if (normalized === current) {
+        queue.current = [];
+        return;
+      }
+      const path = phasePath(current, normalized);
+      queue.current = path.length ? path : [normalized];
+    }
+    if (timer.current) return;
+    const step = (delay) => {
+      timer.current = setTimeout(() => {
+        const next = queue.current.shift();
+        if (next === undefined) {
+          timer.current = 0;
+          return;
+        }
+        shownRef.current = next;
+        setShown(next);
+        step(PHASE_STEP_MIN);
+      }, delay);
+    };
+    step(isNewRoute && queue.current.length ? PHASE_STEP_MIN : 0);
+  }, [normalized, routeId, replay]);
+
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      timer.current = 0;
+    },
+    [],
+  );
+
+  return shown;
+}
+
+function Phase({ phase, routeId, replay = true }) {
+  const shown = usePhaseSequence(phase, routeId, replay);
+  const steps = FLOW.some(([id]) => id === shown)
+    ? FLOW
+    : [...FLOW, [shown, PHASE_LABELS[shown] || shown]];
+  const current = steps.findIndex(([id]) => id === shown);
+  return (
+    <div
+      data-glass-host=""
+      role="tablist"
+      aria-label="阶段"
+      className="pointer-events-none relative isolate inline-flex max-w-full shrink-0 flex-wrap items-center gap-1 rounded-full bg-black/[0.05] p-1 select-none dark:bg-white/[0.08]"
+    >
+      <GlassLens value={shown || null} />
+      {steps.map(([id, label], index) => {
+        const selected = id === shown;
+        const passed = current >= 0 && index < current;
+        return (
+          <span
+            key={id}
+            role="tab"
+            aria-selected={selected}
+            className={`relative inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2.5 text-sm whitespace-nowrap transition-colors duration-200 ${
+              selected
+                ? 'font-medium text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
+                : passed
+                  ? 'text-neutral-500 dark:text-white/55'
+                  : 'text-neutral-400 dark:text-white/35'
+            }`}
+          >
+            {selected && (
+              <span
+                aria-hidden
+                data-glass-highlight=""
+                className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700"
+              />
+            )}
+            <span className="relative z-20">{label}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function PeriodTabs({ value, onChange }) {
+  return (
+    <div
+      data-glass-host=""
+      role="tablist"
+      aria-label="用量周期"
+      className="relative isolate inline-flex max-w-full flex-wrap items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
+    >
+      <GlassLens value={value} />
+      {PERIODS.map(([id, label]) => {
+        const selected = id === value;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onChange(id)}
+            className={`relative inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] ${
+              selected
+                ? 'text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
+                : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
+            }`}
+          >
+            {selected && (
+              <span
+                aria-hidden
+                data-glass-highlight=""
+                className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700"
+              />
+            )}
+            <span className="relative z-20">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// 「今天」按小时；其它周期按天，标签是 Magpie 给的 `Dec 11` 这类文本。
+function UsageBars({ points, period }) {
+  const hourly = period === 'today';
   const rows = (points || []).map((point) => ({
     label: point?.label || '',
     value: pointTotal(point),
   }));
   if (rows.length < 2) return null;
   const max = Math.max(...rows.map((row) => row.value), 1);
-  const chart = 56;
+  const chart = 55;
+  const title = hourly ? '今天按小时的用量柱状图' : '按天的用量柱状图';
+  // 按天时只标首、中、尾，避免标签挤在一起。
+  const dayLabels = new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1]);
   return (
     <div className="mt-2">
-      <div className="flex items-end gap-[3px]" style={{ height: chart + 16 }} role="img" aria-label="今天按小时的用量柱状图">
+      <div className="flex items-end gap-[3px]" style={{ height: chart + 16 }} role="img" aria-label={title}>
         {rows.map((row, index) => {
           const share = row.value / max;
           const height = row.value > 0 ? Math.max(3, Math.round(share * chart)) : 2;
-          const hour = Number(row.label);
-          const showLabel = index % 3 === 0 && Number.isFinite(hour);
+          const showLabel = hourly
+            ? index % 3 === 0 && Number.isFinite(Number(row.label))
+            : dayLabels.has(index);
           return (
             <div key={row.label + '-' + index} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1 self-stretch">
               <div
                 className="w-full rounded-[2px] bg-neutral-900/75 dark:bg-white/75"
                 style={{ height, opacity: row.value > 0 ? 1 : 0.2 }}
-                title={row.label + ' 时 · ' + formatTokens(row.value)}
+                title={(hourly ? row.label + ' 时' : row.label) + ' · ' + formatTokens(row.value)}
               />
-              <span className="h-3 text-[9px] leading-none text-neutral-400 dark:text-white/40">
+              <span className="h-3 text-[9px] leading-none whitespace-nowrap text-neutral-400 dark:text-white/40">
                 {showLabel ? row.label : ''}
               </span>
             </div>
@@ -429,13 +664,17 @@ function tokenParts(summary) {
   const cacheRead = numberOf(summary?.cache_read);
   const cacheWrite = numberOf(summary?.cache_write);
   const cacheUnknown = numberOf(summary?.cache_unknown);
+  // Magpie 的 HitRate：CacheRead 除以不含 cache_unknown 的提示词总量；没有可用分母时为 null。
+  const prompt = input + cacheRead + cacheWrite - cacheUnknown;
   return {
-    total: input + output + cacheRead + cacheWrite + cacheUnknown,
+    // 与 Magpie 的 tokensOf + cacheOf 一致：cache_unknown 是 input/cache 的子集，不能再加一次。
+    total: input + output + cacheRead + cacheWrite,
     input,
     output,
     cacheRead,
     cacheWrite,
     cacheUnknown,
+    hitRate: prompt > 0 ? cacheRead / prompt : null,
     reasoning: numberOf(summary?.reasoning),
     calls: numberOf(summary?.calls),
     cost: numberOf(summary?.cost),
@@ -444,20 +683,83 @@ function tokenParts(summary) {
 }
 
 function pointTotal(point) {
-  return numberOf(point?.input) + numberOf(point?.output) + numberOf(point?.cache_read) + numberOf(point?.cache_write) + numberOf(point?.cache_unknown);
+  return numberOf(point?.input) + numberOf(point?.output) + numberOf(point?.cache_read) + numberOf(point?.cache_write);
 }
 
 function numberOf(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+// 个别名字有固定写法，不能按单词首字母大写规则处理。
+const MODEL_NAMES = new Map([
+  ['trae-cn', 'Trae CN'],
+  ['trae cn', 'Trae CN'],
+]);
+
+function formatModel(value) {
+  if (typeof value !== 'string' || !value.trim()) return '—';
+  const text = value.trim();
+  const fixed = MODEL_NAMES.get(text.toLowerCase());
+  if (fixed) return fixed;
+  const words = text
+    .replace(/-/g, ' ')
+    .replace(/(^|[\s/])([a-z])/g, (_, lead, letter) => lead + letter.toUpperCase());
+  // Flash 和 Max 同时出现时，Max 是冗余后缀。
+  const parts = words.split(' ');
+  if (parts.some((part) => part === 'Flash') && parts.some((part) => part === 'Max')) {
+    return parts.filter((part) => part !== 'Max').join(' ');
+  }
+  return words;
+}
+
 function formatTokens(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
   const abs = Math.abs(value);
   if (abs < 10000) return new Intl.NumberFormat('zh-CN').format(Math.round(value));
-  const wan = value / 10000;
-  const digits = abs >= 1000000 ? 1 : 2;
-  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(wan) + '万';
+  // 万不带小数；亿按整数位数决定小数位：1 位 2 位小数，2 位 1 位，3 位不带小数。
+  const wan = Math.round(value / 10000);
+  if (Math.abs(wan) < 10000) {
+    return new Intl.NumberFormat('zh-CN').format(wan) + '万';
+  }
+  const yi = value / 100000000;
+  let digits = 2;
+  // 四舍五入可能进位（如 9.999 → 10.00、99.99 → 100），按进位后的位数重新定小数位。
+  for (let step = 0; step < 3; step += 1) {
+    const rounded = Number(yi.toFixed(digits));
+    const integerDigits = Math.floor(Math.abs(rounded)).toString().length;
+    const allowed = integerDigits >= 3 ? 0 : integerDigits === 2 ? 1 : 2;
+    if (allowed === digits) break;
+    digits = allowed;
+  }
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(yi) + '亿';
+}
+
+// 「万」比数字轻一些，不跟大数字抢视线。
+function TokenText({ value, unitClassName = 'font-medium' }) {
+  const text = formatTokens(value);
+  const unit = text.endsWith('亿') ? '亿' : text.endsWith('万') ? '万' : '';
+  if (!unit) return text;
+  return (
+    <>
+      {text.slice(0, -1)}
+      <span className={unitClassName}>{unit}</span>
+    </>
+  );
+}
+
+// 与 Magpie 的 HitPct 一致：整百分数，四舍五入会误报 100% 或 0% 时保留 1–2 位小数。
+function formatHitRate(rate) {
+  if (typeof rate !== 'number' || !Number.isFinite(rate)) return '—';
+  let text = '';
+  let shown = 0;
+  for (let digits = 0; digits <= 2; digits += 1) {
+    text = (rate * 100).toFixed(digits);
+    shown = Number(text);
+    if (rate <= 0 || rate >= 1 || (shown > 0 && shown < 100)) break;
+  }
+  if (rate < 1 && shown >= 100) text = '99.99';
+  if (rate > 0 && shown <= 0) text = '0.01';
+  return `${text}%`;
 }
 
 function formatContext(value) {
@@ -471,11 +773,6 @@ function formatContext(value) {
     const thousands = value / 1000;
     return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: thousands >= 100 ? 0 : 1 }).format(thousands)}K`;
   }
-  return new Intl.NumberFormat('zh-CN').format(Math.round(value));
-}
-
-function formatCount(value) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
   return new Intl.NumberFormat('zh-CN').format(Math.round(value));
 }
 
@@ -503,6 +800,19 @@ function formatTime(value) {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'Asia/Shanghai',
+  }).format(date);
+}
+
+// 路由卡右上角只显示时:分，不带日期和秒。
+function formatClock(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
     hourCycle: 'h23',
     timeZone: 'Asia/Shanghai',
   }).format(date);

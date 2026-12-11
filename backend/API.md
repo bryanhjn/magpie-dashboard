@@ -34,11 +34,11 @@
 | 并发计数 | `GET /v1/magpie/concurrency` | 约 1 秒 |
 | 进行中的上下文 | `GET /v1/magpie/trace` | 约 1 秒。只留 token、窗口和比例 |
 | 新完成的请求 | `GET /v1/magpie/usage/requests?cursor=now`，之后用返回的 `next_cursor` | 约 2 秒 |
-| 今天 / 7 天 / 30 天 | `GET /v1/magpie/usage?period=` | 约 15 秒 |
+| 今天 / 7 天 / 30 天 | `GET /v1/magpie/usage/requests?period=`（账本合计与 series，含其他电脑同步来的调用） | 约 15 秒 |
 | 全部用量 | 同上，`period=all` | 约 60 秒 |
 | 模型窗口 | `GET /v1/models` 的 `context_window` | 约 60 秒 |
 
-请求流水从进程启动之后的新完成请求开始，不回放整本用量账。历史总量看汇总。游标过期或 Magpie 重启导致对不上时，重新从“现在”开始，并在一次更新里带上 `gap: true`，不会把整本账读进内存。
+请求流水从进程启动之后的新完成请求开始，不回放整本用量账。历史总量来自账本的 `?period=` 页（`limit=1`，只取合计与 series），不是 `/v1/magpie/usage` 概览：概览只含本机，账本还包含其他电脑同步来的调用。游标过期或 Magpie 重启导致对不上时，重新从“现在”开始，并在一次更新里带上 `gap: true`，不会把整本账读进内存。
 
 路由 `id` 和用量行里的 `route_id` 都是 Magpie 路由整数的 base36，和 Magpie 路由事件里的 `id` 相同。上下文和在途路由用这个 id 对齐。
 
@@ -77,7 +77,11 @@
 {"route":{"id":"10","phase":"done","agent":"demo","status":200},"removed":true,"active":0}
 ```
 
-上下文项：`id`、`model`、`tokens`、`window`、`ratio`。没有进行中的请求时是空数组。
+上下文项：`id`、`model`、`tokens`、`window`、`ratio`、`parts`。没有进行中的请求时是空数组。`parts` 是提示词构成的 token 明细，只含 `kind` 和 `tokens`，不带提示词正文、文件名或路径。`kind` 为 `system`、`tools`、`skills`、`memory`、`files`、`results`、`chat`、`upstream` 之一，未知分类直接丢掉：
+
+```json
+{"kind":"system","tokens":6706}
+```
 
 并发只含三个数字：`requests`、`waiting`、`tools`。
 

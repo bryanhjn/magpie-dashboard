@@ -139,7 +139,8 @@ export class Collector {
     let failed = null;
     for (const period of periods) {
       try {
-        const body = await this.client.usageSummary(period);
+        // 用请求账本而不是概览汇总：账本包含其他电脑同步来的调用。
+        const body = await this.client.usageLedger(period);
         this.store.setSummary(period, body);
       } catch (error) {
         failed = error;

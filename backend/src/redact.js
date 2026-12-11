@@ -150,7 +150,25 @@ export function publicContext(route, windowsByModel) {
     tokens: tokens === undefined ? null : tokens,
     window: knownWindow,
     ratio,
+    parts: promptParts(prompt.parts),
   };
+}
+
+// 只留分类和 token 数：Magpie 的 parts 里可能带提示词正文、文件名或路径。
+const PROMPT_KINDS = new Set(['system', 'tools', 'skills', 'memory', 'files', 'results', 'chat', 'upstream']);
+
+function promptParts(parts) {
+  if (!Array.isArray(parts)) return [];
+  const out = [];
+  for (const part of parts) {
+    if (!part || typeof part !== 'object') continue;
+    const kind = typeof part.kind === 'string' ? part.kind : '';
+    if (!PROMPT_KINDS.has(kind)) continue;
+    const tokens = numberOrUndefined(part.tokens);
+    if (tokens === undefined || tokens < 0) continue;
+    out.push({ kind, tokens });
+  }
+  return out;
 }
 
 export function publicModel(model) {
@@ -185,10 +203,12 @@ export function publicSummary(body) {
   if (!body || typeof body !== 'object') return null;
   const period = label(body.period, 16);
   if (!period || !PERIODS.has(period)) return null;
-  const out = { period, ...pickTotals(body) };
+  // 请求账本把合计放在顶层，概览放在 `summary` 里；两种形状都接受。
+  const totals = body.summary && typeof body.summary === 'object' ? body.summary : body;
+  const out = { period, ...pickTotals(totals) };
   const since = label(body.since, 64);
   if (since) out.since = since;
-  const series = mapRows(body.series, (point) => {
+  const series = mapRows(totals.series ?? body.series, (point) => {
     if (!point || typeof point !== 'object') return null;
     const item = { ...pickTotals(point) };
     const pointLabel = label(point.label, 32);

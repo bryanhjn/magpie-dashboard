@@ -138,6 +138,7 @@ test('redaction keeps tokens and drops prompt, account, path, and error text', (
   assert.equal(row.route_id, '10');
   assert.equal(canceled.failed, false);
   assert.equal(context.ratio, 3);
+  assert.deepEqual(context.parts, []);
   assert.equal(fallback.window, 272000);
   assert.equal(fallback.ratio, 1000 / 272000);
   assert.equal(finished, null);
@@ -400,11 +401,13 @@ test('the public API requires the token and does not leak magpie fields', async 
       });
       return;
     }
-    if (url.pathname === '/v1/magpie/usage') {
-      sendJson(res, 200, summary(url.searchParams.get('period'), url.searchParams.get('period') === 'today' ? 53 : 7));
-      return;
-    }
     if (url.pathname === '/v1/magpie/usage/requests') {
+      const period = url.searchParams.get('period');
+      if (period) {
+        // 汇总改用请求账本：合计与 series 在顶层。
+        sendJson(res, 200, summary(period, period === 'today' ? 53 : 7));
+        return;
+      }
       assert.equal(url.searchParams.get('cursor'), 'now');
       sendJson(res, 200, {
         rows: [{
@@ -451,7 +454,15 @@ test('the public API requires the token and does not leak magpie fields', async 
             session: SECRET.session,
             folder: SECRET.path,
             error: SECRET.error,
-            prompt: { tokens: 1000, window: 0, parts: [{ kind: 'text', text: SECRET.prompt, tokens: 1000 }] },
+            prompt: {
+              tokens: 1000,
+              window: 0,
+              parts: [
+                { kind: 'text', text: SECRET.prompt, tokens: 1000 },
+                { kind: 'system', text: SECRET.prompt, tokens: 600, items: [{ name: SECRET.path, tokens: 600 }] },
+                { kind: 'results', tokens: 400 },
+              ],
+            },
             tries: [{ id: 'seat-1', model: 'demo-model', error: SECRET.error }],
             order: [{ id: 'seat-1', model: 'demo-model', who: 'desk-account', user: SECRET.email, kind: 'account' }],
           },
@@ -522,13 +533,17 @@ test('the public API requires the token and does not leak magpie fields', async 
     assert.equal(snapshot.models[0].context_window, 272000);
     assert.equal(snapshot.context[0].id, '10');
     assert.equal(snapshot.context[0].tokens, 1000);
+    assert.deepEqual(snapshot.context[0].parts, [
+      { kind: 'system', tokens: 600 },
+      { kind: 'results', tokens: 400 },
+    ]);
     assert.equal(snapshot.routes.items[0].account, 'desk-account');
     assert.equal(snapshot.usage.requests.rows[0].route_id, '10');
     assert.equal(snapshot.usage.requests.rows[0].failed, true);
     assert.equal(snapshot.concurrency.waiting, 1);
     assert.deepEqual(Object.keys(snapshot.concurrency).sort(), ['requests', 'tools', 'waiting']);
     assert.equal(Object.hasOwn(snapshot.usage.requests, 'next_cursor'), false);
-    const forbidden = ['accounts', 'sessions', 'path', 'folder', 'prompt', 'err', 'error', 'host', 'providerAccount', 'callerKeys', 'original_ids', 'parts', 'pid'];
+    const forbidden = ['accounts', 'sessions', 'path', 'folder', 'prompt', 'err', 'error', 'host', 'providerAccount', 'callerKeys', 'original_ids', 'pid'];
     for (const key of forbidden) assert.equal(encoded.includes('"' + key + '"'), false, key);
     assert.equal(seenHeaders.some((item) => item.authorization || item.cookie || item['x-forwarded-for'] || item['x-api-key']), false);
   } finally {
