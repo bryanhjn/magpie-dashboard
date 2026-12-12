@@ -426,7 +426,8 @@ function paceClass(value) {
   if (typeof value !== 'number' || !Number.isFinite(value) || Math.round(value) === 0) {
     return 'font-medium text-neutral-700 dark:text-white/70';
   }
-  return value > 0
+  // 配速按「剩余」口径：正数比平均多剩，负数花得比平均快。
+  return value < 0
     ? 'font-medium text-amber-700 dark:text-amber-300/90'
     : 'font-medium text-emerald-700 dark:text-emerald-300/90';
 }

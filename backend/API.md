@@ -99,7 +99,7 @@
 }
 ```
 
-`grok.pace` 与 Magpie 的 `QuotaWindow.Pace` 同口径：已用百分比减去窗口时间已经走过的百分比，正数表示花得比平均快。Trae CN 的 `available` / `used` 是积分，分母用 `limit`；Copilot 的 `available` / `used` 是 Premium 请求数，分母用 `limit`。Trae CN 的账号名来自显示名，邮箱和错误原文不外传。没有数据时对应字段是 `null`。
+`grok.pace` / `copilot.pace` 按「剩余」口径给出：窗口时间已走过的百分比减去已用百分比。正数表示比平均多剩，负数表示花得比平均快（与 Magpie `QuotaWindow.Pace` 符号相反）。`paceAt` 是平均进度线在剩余条上的位置（100 − 已过时间占比）。Copilot 的窗口名不带长度，按月窗口（上个月同日到重置时刻）计算。Trae CN 的 `available` / `used` 是积分，分母用 `limit`；Copilot 的 `available` / `used` 是 Premium 请求数，分母用 `limit`。Trae CN 的账号名来自显示名，邮箱和错误原文不外传。没有数据时对应字段是 `null`。
 
 并发只含三个数字：`requests`、`waiting`、`tools`。
 
