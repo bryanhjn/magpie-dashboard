@@ -303,36 +303,81 @@ function QuotaCard({ quotas }) {
       role="group"
       aria-label="账号额度"
     >
-      <div className="flex flex-1 flex-col justify-between">
+      <div className="flex flex-1 flex-col justify-between gap-0">
         <QuotaGrok grok={grok} />
-        <div className="h-px bg-black/[0.08] dark:bg-white/10" aria-hidden="true" />
+        <div className="-mx-1 h-[1.5px] bg-black/[0.14] dark:bg-white/[0.18]" aria-hidden="true" />
         <QuotaTrae trae={trae} accounts={accounts} />
-        <div className="h-px bg-black/[0.08] dark:bg-white/10" aria-hidden="true" />
+        <div className="-mx-1 h-[1.5px] bg-black/[0.14] dark:bg-white/[0.18]" aria-hidden="true" />
         <QuotaCopilot copilot={copilot} />
       </div>
     </GlassCard>
   );
 }
 
+// 供应商图标来自 Magpie 的 gui/assets/icons（lobehub/icons）。Grok、Trae 是单色，
+// 用 currentColor 跟随主题；Copilot 是彩色渐变，原样保留。
+function ProviderIcon({ provider }) {
+  const className = 'size-3.5 shrink-0';
+  if (provider === 'grok') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+        <path d="M6.469 8.776L16.512 23h-4.464L2.005 8.776H6.47zm-.004 7.9l2.233 3.164L6.467 23H2l4.465-6.324zM22 2.582V23h-3.659V7.764L22 2.582zM22 1l-9.952 14.095-2.233-3.163L17.533 1H22z" />
+      </svg>
+    );
+  }
+  if (provider === 'trae') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+        <path d="M24 20.541H3.428v-3.426H0V3.4h24V20.54zM3.428 17.115h17.144V6.827H3.428v10.288zm8.573-5.196l-2.425 2.424-2.424-2.424 2.424-2.424 2.425 2.424zm6.857-.001l-2.424 2.423-2.425-2.423 2.425-2.425 2.424 2.425z" />
+      </svg>
+    );
+  }
+  if (provider === 'copilot') {
+    return (
+      // GitHub Copilot 的单色标志，和 Grok / Trae 一样跟随主题。
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+        <path d="M19.245 5.364c1.322 1.36 1.877 3.216 2.11 5.817.622 0 1.2.135 1.592.654l.73.964c.21.278.323.61.323.955v2.62c0 .339-.173.669-.453.868C20.239 19.602 16.157 21.5 12 21.5c-4.6 0-9.205-2.583-11.547-4.258-.28-.2-.452-.53-.453-.868v-2.62c0-.345.113-.679.321-.956l.73-.963c.392-.517.974-.654 1.593-.654l.029-.297c.25-2.446.81-4.213 2.082-5.52 2.461-2.54 5.71-2.851 7.146-2.864h.198c1.436.013 4.685.323 7.146 2.864zm-7.244 4.328c-.284 0-.613.016-.962.05-.123.447-.305.85-.57 1.108-1.05 1.023-2.316 1.18-2.994 1.18-.638 0-1.306-.13-1.851-.464-.516.165-1.012.403-1.044.996a65.882 65.882 0 00-.063 2.884l-.002.48c-.002.563-.005 1.126-.013 1.69.002.326.204.63.51.765 2.482 1.102 4.83 1.657 6.99 1.657 2.156 0 4.504-.555 6.985-1.657a.854.854 0 00.51-.766c.03-1.682.006-3.372-.076-5.053-.031-.596-.528-.83-1.046-.996-.546.333-1.212.464-1.85.464-.677 0-1.942-.157-2.993-1.18-.266-.258-.447-.661-.57-1.108-.32-.032-.64-.049-.96-.05zm-2.525 4.013c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zm5 0c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zM7.635 5.087c-1.05.102-1.935.438-2.385.906-.975 1.037-.765 3.668-.21 4.224.405.394 1.17.657 1.995.657h.09c.649-.013 1.785-.176 2.73-1.11.435-.41.705-1.433.675-2.47-.03-.834-.27-1.52-.63-1.813-.39-.336-1.275-.482-2.265-.394zm6.465.394c-.36.292-.6.98-.63 1.813-.03 1.037.24 2.06.675 2.47.968.957 2.136 1.104 2.776 1.11h.044c.825 0 1.59-.263 1.995-.657.555-.556.765-3.187-.21-4.224-.45-.468-1.335-.804-2.385-.906-.99-.088-1.875.058-2.265.394zM12 7.615c-.24 0-.525.015-.84.044.03.16.045.336.06.526l-.001.159a2.94 2.94 0 01-.014.25c.225-.022.425-.027.612-.028h.366c.187 0 .387.006.612.028-.015-.146-.015-.277-.015-.409.015-.19.03-.365.06-.526a9.29 9.29 0 00-.84-.044z" />
+      </svg>
+    );
+  }
+  return null;
+}
+
+function QuotaGroupHeader({ provider, name, tag, right }) {
+  return (
+    // 名称、标签、右侧口径共用 12.5px 行高再垂直居中：盒子中心一致，中英文混排也不会错位。
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="text-neutral-700 dark:text-white/75"><ProviderIcon provider={provider} /></span>
+        <span className="text-[14px] leading-[15px] font-semibold tracking-tight">{name}</span>
+        {tag ? <span className="translate-y-px text-[9.5px] leading-[15px] text-neutral-400 dark:text-white/35">{tag}</span> : null}
+      </div>
+      {right ? (
+        <span className="shrink-0 text-[9.5px] leading-[15px] whitespace-nowrap text-neutral-400 dark:text-white/35">{right}</span>
+      ) : null}
+    </div>
+  );
+}
+
+function QuotaPace({ value }) {
+  return (
+    <span className="inline-flex translate-y-[0.5px] items-center gap-1 rounded-full bg-black/[0.04] px-1.5 py-[2px] text-[9.5px] leading-none text-neutral-500 dark:bg-white/[0.07] dark:text-white/45">
+      配速 <span className={paceClass(value)}>{formatQuotaPace(value)}</span>
+    </span>
+  );
+}
+
 function QuotaGrok({ grok }) {
   const remaining = typeof grok?.remaining === 'number' ? Math.max(0, Math.min(100, grok.remaining)) : null;
-  const pace = formatQuotaPace(grok?.pace);
   return (
     <div>
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="size-1.5 shrink-0 rounded-full bg-neutral-400 dark:bg-white/45" aria-hidden="true" />
-        <span className="text-[13px] font-semibold">Grok</span>
-        <span className="text-[10px] text-neutral-400 dark:text-white/35">周额度</span>
-      </div>
+      <QuotaGroupHeader provider="grok" name="Grok" tag="周额度" />
       <QuotaMeter percent={remaining} paceAt={grok?.paceAt} />
-      <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-neutral-500 dark:text-white/45">
-        <span className="text-[13px] font-semibold tabular-nums text-neutral-900 dark:text-white">
+      <div className="mt-0.5 flex items-center justify-between gap-2">
+        <span className="text-[13px] leading-none font-semibold tabular-nums text-neutral-900 dark:text-white">
           {remaining === null ? '—' : formatQuotaPercent(remaining)}
         </span>
-        <span aria-hidden className="text-neutral-400 dark:text-white/30">·</span>
-        <span className="whitespace-nowrap">
-          配速 <span className={paceClass(grok?.pace)}>{pace}</span>
-        </span>
+        <QuotaPace value={grok?.pace} />
       </div>
     </div>
   );
@@ -341,15 +386,8 @@ function QuotaGrok({ grok }) {
 function QuotaTrae({ trae, accounts }) {
   return (
     <div>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="size-1.5 shrink-0 rounded-full bg-teal-500/80" aria-hidden="true" />
-          <span className="text-[13px] font-semibold">Trae CN</span>
-          <span className="text-[10px] text-neutral-400 dark:text-white/35">积分</span>
-        </div>
-        <span className="text-[10px] whitespace-nowrap text-neutral-400 dark:text-white/35">可用 / 全部</span>
-      </div>
-      <div className="mt-1 space-y-0.5">
+      <QuotaGroupHeader provider="trae" name="Trae CN" tag="积分" right="可用 / 全部" />
+      <div className="mt-1 space-y-[3px]">
         <QuotaRow label="合计" pair={trae?.total} strong />
         {accounts.map((account, index) => (
           <QuotaRow key={account?.name || `account-${index}`} label={account?.name || `账号 ${index + 1}`} pair={account} />
@@ -363,22 +401,17 @@ function QuotaCopilot({ copilot }) {
   const remaining = typeof copilot?.available === 'number' && typeof copilot?.limit === 'number' && copilot.limit > 0
     ? Math.max(0, Math.min(100, (copilot.available / copilot.limit) * 100))
     : null;
-  const pace = formatQuotaPace(copilot?.pace);
   return (
     <div>
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="size-1.5 shrink-0 rounded-full bg-sky-500/80" aria-hidden="true" />
-        <span className="text-[13px] font-semibold">Copilot</span>
-      </div>
+      <QuotaGroupHeader provider="copilot" name="Copilot" tag="月额度" />
       <QuotaMeter percent={remaining} paceAt={copilot?.paceAt} />
-      <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-neutral-500 dark:text-white/45">
-        <span className="text-[13px] font-semibold tabular-nums text-neutral-900 dark:text-white">
-          {formatQuotaNumber(copilot?.used)} / {formatQuotaNumber(copilot?.limit)}
+      <div className="mt-0.5 flex items-center justify-between gap-2">
+        <span className="text-[13px] leading-none font-semibold tabular-nums text-neutral-900 dark:text-white">
+          {formatQuotaNumber(copilot?.used)}
+          <span className="mx-1 font-normal text-neutral-400 dark:text-white/30">/</span>
+          <span className="font-medium text-neutral-600 dark:text-white/60">{formatQuotaNumber(copilot?.limit)}</span>
         </span>
-        <span aria-hidden className="text-neutral-400 dark:text-white/30">·</span>
-        <span className="whitespace-nowrap">
-          配速 <span className={paceClass(copilot?.pace)}>{pace}</span>
-        </span>
+        <QuotaPace value={copilot?.pace} />
       </div>
     </div>
   );
@@ -388,10 +421,32 @@ function QuotaCopilot({ copilot }) {
 function QuotaMeter({ percent, paceAt }) {
   const fill = typeof percent === 'number' && Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null;
   const mark = typeof paceAt === 'number' && Number.isFinite(paceAt) ? Math.max(0, Math.min(100, paceAt)) : null;
+  // 填充条和配速线的差就是当前配速：落后于配速线（花得更快）偏橙，领先偏绿，
+  // 越远叠色越重；正好压在线上时保留原来的白色。
+  const gap = fill !== null && mark !== null ? fill - mark : 0;
+  const tint = Math.abs(gap) < 0.5 ? null : Math.min(0.8, 0.05 + Math.abs(gap) * 0.035);
+  const tintColor = gap < 0
+    ? { light: '#b45309', dark: '#fbbf24' }
+    : { light: '#047857', dark: '#34d399' };
   return (
-    <div className="relative mt-2 h-2.5">
+    <div className="relative mt-1.5 h-2.5">
       <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
-        <div className="h-full rounded-full bg-neutral-900/80 dark:bg-white/85" style={{ width: `${fill ?? 0}%` }} />
+        <div className="relative h-full rounded-full bg-neutral-900/80 dark:bg-white/85" style={{ width: `${fill ?? 0}%` }}>
+          {tint !== null && (
+            <>
+              <span
+                aria-hidden
+                className="absolute inset-0 rounded-full bg-[var(--tint)] dark:hidden"
+                style={{ '--tint': tintColor.light, opacity: tint }}
+              />
+              <span
+                aria-hidden
+                className="absolute inset-0 hidden rounded-full bg-[var(--tint)] dark:block"
+                style={{ '--tint': tintColor.dark, opacity: tint }}
+              />
+            </>
+          )}
+        </div>
       </div>
       {mark !== null && (
         <span
@@ -406,17 +461,16 @@ function QuotaMeter({ percent, paceAt }) {
 
 function QuotaRow({ label, pair, strong = false }) {
   const available = formatQuotaNumber(pair?.available);
-  const used = formatQuotaNumber(pair?.used);
   const limit = formatQuotaNumber(pair?.limit);
   return (
-    <div className="flex items-baseline justify-between gap-2 text-[12px] leading-[1.35]">
-      <span className={`min-w-0 truncate ${strong ? 'font-medium text-neutral-800 dark:text-white/85' : 'text-neutral-600 dark:text-white/65'}`}>
+    <div className={`flex items-baseline justify-between gap-2 ${strong ? 'text-[12.5px]' : 'text-[11px]'}`}>
+      <span className={`min-w-0 truncate ${strong ? 'font-medium text-neutral-800 dark:text-white/85' : 'text-neutral-500 dark:text-white/50'}`}>
         {label}
       </span>
       <span className="shrink-0 whitespace-nowrap tabular-nums">
-        <span className={strong ? 'font-medium text-neutral-900 dark:text-white' : 'text-neutral-800 dark:text-white/85'}>{available}</span>
-        <span className="mx-1 text-neutral-400 dark:text-white/30">/</span>
-        <span className="text-neutral-500 dark:text-white/45">{limit}</span>
+        <span className={strong ? 'font-semibold text-neutral-900 dark:text-white' : 'text-neutral-700 dark:text-white/70'}>{available}</span>
+        <span className="mx-1 text-neutral-300 dark:text-white/25">/</span>
+        <span className={strong ? 'text-neutral-500 dark:text-white/45' : 'text-neutral-400 dark:text-white/35'}>{limit}</span>
       </span>
     </div>
   );
