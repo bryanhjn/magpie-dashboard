@@ -118,7 +118,7 @@ export function App() {
   return (
     <div className="relative min-h-screen text-neutral-900 dark:text-white">
       <PageBackdrop />
-      <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-3 p-3 min-[900px]:grid-cols-[minmax(0,1fr)_16rem]">
+      <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-3 p-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]">
         {problems.length > 0 && (
           <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 min-[900px]:col-span-2 dark:bg-black/35 dark:text-amber-100">
             {problems.join(' · ')}
@@ -126,8 +126,8 @@ export function App() {
           </p>
         )}
 
-        <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-3" aria-label="在途路由">
-          <div className="flex min-w-0 flex-col gap-3 min-[900px]:col-span-2">
+        <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]" aria-label="在途路由">
+          <div className="flex min-w-0 flex-col gap-3">
             {routes.length > 0 || lastRoute ? (
               <LiveRoutes routes={routes} context={context} fallback={lastRoute} />
             ) : (
@@ -139,20 +139,19 @@ export function App() {
           <QuotaCard quotas={state?.quotas} />
         </section>
 
-        <GlassCard blur={1} className="h-full rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
+        <GlassCard blur={1} className="h-full min-w-0 rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
           <div className="flex justify-center">
             <PeriodTabs value={period} onChange={setPeriod} />
           </div>
           <div className="mt-2 flex items-end justify-between gap-2">
-            <p className="min-w-0 text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><TokenText value={summary.total} /></p>
+            <p className="min-w-0 text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><RollingTokenText value={summary.total} /></p>
             <span className="shrink-0 translate-y-[4px] text-lg whitespace-nowrap tabular-nums text-neutral-500 dark:text-white/70">
-              {formatCost(summary.cost, fxRate)}
+              <RollingText text={formatCost(summary.cost, fxRate)} />
             </span>
           </div>
-          <dl className="mt-3 grid grid-cols-4 gap-x-2 text-sm">
+          <dl className="mt-3 grid grid-cols-3 gap-x-2 text-sm">
             <Stat label="输入" value={summary.input} />
             <Stat label="输出" value={summary.output} />
-            <Stat label="读缓存" value={summary.cacheRead} />
             <Stat label="命中率" text={formatHitRate(summary.hitRate)} />
           </dl>
           <div className="mt-3">
@@ -282,9 +281,11 @@ export function useTheme() {
 
 function Stat({ label, value, text }) {
   return (
-    <div>
+    <div className="text-center">
       <dt className="text-[11px] leading-5 text-neutral-500 dark:text-white/55">{label}</dt>
-      <dd className="mt-0.5 text-[16px] leading-5 whitespace-nowrap tabular-nums">{text ?? <TokenText value={value} unitClassName="font-normal" />}</dd>
+      <dd className="mt-0.5 text-[16px] leading-5 whitespace-nowrap tabular-nums">
+        {text === undefined ? <RollingTokenText value={value} unitClassName="font-normal" /> : <RollingText text={text} />}
+      </dd>
     </div>
   );
 }
@@ -299,7 +300,7 @@ function QuotaCard({ quotas }) {
   return (
     <GlassCard
       blur={1}
-      className="hidden h-full flex-col rounded-[28px] p-4 min-[900px]:flex"
+      className="hidden h-full min-w-0 flex-col rounded-[28px] p-4 min-[900px]:flex"
       role="group"
       aria-label="账号额度"
     >
@@ -631,13 +632,13 @@ function RouteCard({ route, context, last = false, tabs = null }) {
 }
 
 const PROMPT_KINDS = {
-  system: { label: '系统提示词', color: '#8b5cf6' },
-  tools: { label: '工具', color: '#14b8a6' },
-  skills: { label: '技能', color: '#94a3b8' },
-  files: { label: '文件', color: '#84cc16' },
-  results: { label: '工具结果', color: '#d97706' },
-  chat: { label: '会话内容', color: '#3b82f6' },
-  upstream: { label: '上游缓存', color: '#9ca3af' },
+  system: { label: '系统提示词', color: '#9f84dc' },
+  tools: { label: '工具', color: '#39aca0' },
+  skills: { label: '技能', color: '#a3acb8' },
+  files: { label: '文件', color: '#8abb3e' },
+  results: { label: '工具结果', color: '#c38032' },
+  chat: { label: '会话内容', color: '#6b94d6' },
+  upstream: { label: '上游缓存', color: '#a8acb3' },
 };
 
 function PromptParts({ parts }) {
@@ -844,7 +845,7 @@ function UsageBars({ points, period }) {
   const dayLabels = new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1]);
   return (
     <div className="mt-2">
-      <div className="flex items-end gap-[3px]" style={{ height: chart + 16 }} role="img" aria-label={title}>
+      <div className="flex items-end gap-[3px] px-1" style={{ height: chart + 16 }} role="img" aria-label={title}>
         {rows.map((row, index) => {
           const share = row.value / max;
           const height = row.value > 0 ? Math.max(3, Math.round(share * chart)) : 2;
@@ -858,7 +859,11 @@ function UsageBars({ points, period }) {
                 style={{ height, opacity: row.value > 0 ? 1 : 0.2 }}
                 title={(hourly ? row.label + ' 时' : row.label) + ' · ' + formatTokens(row.value)}
               />
-              <span className="h-3 text-[9px] leading-none whitespace-nowrap text-neutral-400 dark:text-white/40">
+              <span
+                className={`h-3 text-[9px] leading-none whitespace-nowrap text-neutral-400 dark:text-white/40 ${
+                  index === 0 ? 'translate-x-[3px]' : index === rows.length - 1 ? '-translate-x-[3px]' : ''
+                }`}
+              >
                 {showLabel ? row.label : ''}
               </span>
             </div>
@@ -945,7 +950,8 @@ function formatTokens(value) {
   return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(yi) + '亿';
 }
 
-// 「万」比数字轻一些，不跟大数字抢视线。
+// 「万」「亿」缩到数字的 0.9 倍：中文字形占满 em 框，同字号会显得比数字还大。
+// span 保持默认基线对齐，不用 vertical-align 下移，否则会像下标一样掉下去。
 function TokenText({ value, unitClassName = 'font-medium' }) {
   const text = formatTokens(value);
   const unit = text.endsWith('亿') ? '亿' : text.endsWith('万') ? '万' : '';
@@ -953,7 +959,118 @@ function TokenText({ value, unitClassName = 'font-medium' }) {
   return (
     <>
       {text.slice(0, -1)}
-      <span className={unitClassName}>{unit}</span>
+      <span className={`text-[0.9em] ${unitClassName}`}>{unit}</span>
+    </>
+  );
+}
+
+// 逐位滚轮：每位数字是一条 0–9 的竖条，换值时按最短方向滚到新数字。
+// 效果同 liquid glass 文档里的 NumberFlow；这里不引入依赖，自己实现。
+const ROLL_STEPS = Array.from({ length: 30 }, (_, index) => String(index % 10));
+const ROLL_DURATION = 560;
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return reduced;
+}
+
+function RollingDigit({ digit, reduced, animateOnMount = false }) {
+  const startPos = animateOnMount && !reduced ? 10 + digit - 1 : 10 + digit;
+  const [pos, setPos] = useState(startPos);
+  const [moving, setMoving] = useState(false);
+  const posRef = useRef(startPos);
+  const firstRun = useRef(true);
+  const setPosition = (next, isMoving) => {
+    posRef.current = next;
+    setPos(next);
+    setMoving(isMoving);
+  };
+  // 新位数入场：先停在前一位，下一帧再滚到目标；不依赖 StrictMode 的重复 effect。
+  useEffect(() => {
+    if (!animateOnMount || reduced) return undefined;
+    const frame = requestAnimationFrame(() => setPosition(10 + digit, true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    if (reduced) {
+      setPosition(digit, false);
+      return;
+    }
+    const current = ((posRef.current % 10) + 10) % 10;
+    let delta = (digit - current + 10) % 10;
+    if (delta > 5) delta -= 10;
+    if (posRef.current > 24 || posRef.current < 6) {
+      // 先无过渡地回到中段（视觉位置不变），下一帧再按最短方向滚过去。
+      const base = 10 + current;
+      setPosition(base, false);
+      const frame = requestAnimationFrame(() => setPosition(base + delta, true));
+      return () => cancelAnimationFrame(frame);
+    }
+    setPosition(posRef.current + delta, true);
+  }, [digit, reduced]);
+  // 滚完归一化到 0–9：视觉位置不变，下一次滚动的距离仍然最短。
+  const settle = () => {
+    if (!moving) return;
+    setPosition(10 + (((posRef.current % 10) + 10) % 10), false);
+  };
+  return (
+    <span aria-hidden="true" className="inline-block h-[1em] w-[1ch] overflow-hidden align-baseline">
+      <span
+        className="flex flex-col"
+        style={{
+          transform: `translateY(${-pos}em)`,
+          transition: moving ? `transform ${ROLL_DURATION}ms cubic-bezier(0.22, 0.61, 0.36, 1)` : 'none',
+        }}
+        onTransitionEnd={settle}
+      >
+        {ROLL_STEPS.map((value, index) => (
+          <span key={index} className="flex h-[1em] shrink-0 items-center justify-center leading-none">{value}</span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+// 从右往左编号：位数变化时，右侧已有数字不会重新挂载，滚动更连贯。
+function RollingText({ text }) {
+  const reduced = usePrefersReducedMotion();
+  // 首次渲染整组不动画；之后位数变化新增的数字从上方滚入。
+  const seen = useRef(false);
+  useEffect(() => {
+    seen.current = true;
+  }, []);
+  const chars = [...text];
+  return (
+    <span className="inline-flex items-baseline tabular-nums">
+      <span className="sr-only">{text}</span>
+      {chars.map((char, index) => {
+        const key = chars.length - index;
+        return /\d/.test(char)
+          ? <RollingDigit key={key} digit={Number(char)} reduced={reduced} animateOnMount={seen.current} />
+          : <span key={key} aria-hidden="true">{char}</span>;
+      })}
+    </span>
+  );
+}
+
+function RollingTokenText({ value, unitClassName = 'font-medium' }) {
+  const text = formatTokens(value);
+  const unit = text.endsWith('亿') ? '亿' : text.endsWith('万') ? '万' : '';
+  return (
+    <>
+      <RollingText text={unit ? text.slice(0, -1) : text} />
+      {unit ? <span className={`text-[0.9em] ${unitClassName}`}>{unit}</span> : null}
     </>
   );
 }
