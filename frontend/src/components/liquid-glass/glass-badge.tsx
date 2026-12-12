@@ -31,6 +31,8 @@ export type GlassBadgeProps = {
   hoverBoost?: boolean
   /** Opacity of the tint over the backdrop (0–1). */
   tint?: number
+  /** Per-character vertical nudge in px (e.g. `{ '×': -1.5 }`), for glyphs that sit low on the baseline. */
+  charLift?: Record<string, number>
   className?: string
 }
 
@@ -46,6 +48,7 @@ export function GlassBadge({
   still: fixedStill = false,
   hoverBoost = true,
   tint = 0.82,
+  charLift,
   className = '',
 }: GlassBadgeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -176,17 +179,31 @@ export function GlassBadge({
               back.fillStyle = ink
               // 滚动和静止两条路径共用同一基线；此前滚动比静止高 0.5px，看起来偏上。
               const mid = h / 2 + 1
+              // 某些字形（如「×」）在同字号下墨迹偏低，按字符单独上移。
+              const lift = (char: string) => (charLift?.[char] ?? 0)
+              const drawLifted = (text: string, x: number, y: number, align: CanvasTextAlign) => {
+                if (!charLift) {
+                  back.textAlign = align
+                  back.fillText(text, x, y)
+                  return
+                }
+                const total = back.measureText(text).width
+                let cursor = align === 'center' ? x - total / 2 : x
+                for (const char of text) {
+                  const cw = back.measureText(char).width
+                  back.fillText(char, cursor, y + lift(char))
+                  cursor += cw
+                }
+              }
               if (still || fixedStill) {
-                back.textAlign = 'center'
                 // 数字字形（如 23:41）的下沉比拉丁字母少，基线按视觉微调。
-                back.fillText(children, w / 2, mid)
+                drawLifted(children, w / 2, mid, 'center')
                 return
               }
               const tw = back.measureText(children).width + 12
-              back.textAlign = 'left'
               for (let x = -((offset % 1) * tw) - tw; x < w + tw; x += tw) {
                 back.fillStyle = ink
-                back.fillText(children, x + 6, mid)
+                drawLifted(children, x + 6, mid, 'left')
                 back.fillStyle = dot
                 back.fillRect(x - 2, h / 2 - 1.5, 4, 4)
               }
@@ -262,7 +279,7 @@ export function GlassBadge({
       }
       delete host.dataset.glassReady
     }
-  }, [children, dotColor, speed, tint, fixedStill, hoverBoost])
+  }, [children, dotColor, speed, tint, fixedStill, hoverBoost, charLift])
 
   return (
     <span
@@ -296,7 +313,13 @@ export function GlassBadge({
         data-glass-fallback=""
         className={`${fixedStill ? 'flex' : 'hidden motion-reduce:flex'} w-full items-center justify-center`}
       >
-        {children}
+        {charLift
+          ? [...children].map((char, index) => (
+              <span key={index} style={charLift[char] ? { transform: `translateY(${charLift[char]}px)` } : undefined}>
+                {char}
+              </span>
+            ))
+          : children}
       </span>
     </span>
   )

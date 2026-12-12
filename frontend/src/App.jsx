@@ -114,6 +114,9 @@ export function App() {
   const recent = (state?.usage?.requests?.rows || []).slice(0, 30);
   const problems = problemList(state?.status, link);
   const lastRoute = (state?.routes?.recent || [])[0] || null;
+  // 只显示一张卡：优先最新的实时请求，没有在途请求时保留最近一条已完成。
+  const activeRoute = routes[0] || lastRoute;
+  const liveCount = routes.length;
 
   return (
     <div className="relative min-h-screen text-neutral-900 dark:text-white">
@@ -128,8 +131,13 @@ export function App() {
 
         <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]" aria-label="在途路由">
           <div className="flex min-w-0 flex-col gap-3">
-            {routes.length > 0 || lastRoute ? (
-              <LiveRoutes routes={routes} context={context} fallback={lastRoute} />
+            {activeRoute ? (
+              <RouteCard
+                route={activeRoute}
+                context={liveCount > 0 ? context.get(activeRoute.id) : null}
+                done={liveCount === 0}
+                liveCount={liveCount}
+              />
             ) : (
               <GlassCard blur={1} className="flex-1 rounded-[28px] p-5">
                 <p className="text-lg">现在没有在途请求</p>
@@ -504,62 +512,10 @@ function formatQuotaNumber(value) {
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value);
 }
 
-function LiveRoutes({ routes, context, fallback }) {
-  const [picked, setPicked] = useState(null);
-  const last = routes.length === 0;
-  const route = last ? fallback : routes.find((item) => item.id === picked) || routes[0];
-  if (!route) return null;
-  const selectedId = last ? fallback.id : route.id;
-  return (
-    <RouteCard
-      route={route}
-      context={last ? null : context.get(route.id)}
-      last={last}
-      tabs={routes.length > 1 ? <RouteTabs routes={routes} value={selectedId} onChange={setPicked} /> : null}
-    />
-  );
-}
+// 「×」在同字号下墨迹比中文低约 1.5px，单独上移。
+const BADGE_LIFT = { '×': -1 };
 
-function RouteTabs({ routes, value, onChange }) {
-  return (
-    <div
-      data-glass-host=""
-      role="tablist"
-      aria-label="在途请求"
-      className="relative isolate inline-flex max-w-full flex-wrap items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
-    >
-      <GlassLens value={value} />
-      {routes.map((route, index) => {
-        const selected = route.id === value;
-        return (
-          <button
-            key={route.id}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => onChange(route.id)}
-            className={`relative inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] ${
-              selected
-                ? 'text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
-                : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
-            }`}
-          >
-            {selected && (
-              <span
-                aria-hidden
-                data-glass-highlight=""
-                className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700"
-              />
-            )}
-            <span className="relative z-20">请求 {index + 1}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function RouteCard({ route, context, last = false, tabs = null }) {
+function RouteCard({ route, context, done = false, liveCount = 0 }) {
   const shown = context || route.context || null;
   const ratio = typeof shown?.ratio === 'number' ? shown.ratio : null;
   const width = ratio === null ? 0 : Math.max(0, Math.min(ratio, 1)) * 100;
@@ -578,7 +534,6 @@ function RouteCard({ route, context, last = false, tabs = null }) {
       role="group"
       aria-label={route.account || route.model || route.id}
     >
-      {tabs ? <div className="mb-3">{tabs}</div> : null}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -592,18 +547,18 @@ function RouteCard({ route, context, last = false, tabs = null }) {
             </span>
           </p>
         </div>
-        {last ? (
+        {done ? (
           <GlassBadge still className="h-[25px]! w-14! shrink-0 bg-neutral-600!" speed={0}>
             {formatClock(route.time)}
           </GlassBadge>
         ) : (
-          <GlassBadge className="w-14! shrink-0 bg-emerald-500!" dotColor="#ffffff" speed={0.22} hoverBoost={false}>
-            实时
+          <GlassBadge className="w-14! shrink-0 bg-emerald-500!" dotColor="#ffffff" speed={0.22} hoverBoost={false} charLift={BADGE_LIFT}>
+            {liveCount > 1 ? `实时 ×${liveCount}` : '实时'}
           </GlassBadge>
         )}
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
-        <Phase phase={route.phase} routeId={route.id} replay={!last} />
+        <Phase phase={route.phase} routeId={route.id} replay={!done} />
         <p className="ml-auto min-w-0 text-right text-sm leading-5 text-neutral-600 dark:text-white/65">
           {meta.map((item, index) => (
             <span key={item} className="inline-block whitespace-nowrap">
