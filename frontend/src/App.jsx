@@ -36,6 +36,12 @@ function phasePath(from, to) {
 // 每个阶段至少停留这么久，透镜动画播完再进下一个。
 const PHASE_STEP_MIN = 700;
 
+// 卡内滚动时表头固定在顶部，用实色盖住下面滚过的行。
+// 行距用单元格内边距做（见下方 td 的 `py-1`），不用 `border-spacing`：后者会把表头
+// 推到表格顶端下方 4px，吸顶到 `top-0` 时会突然上移 4px。
+// 表头多留 `pb-2` 的实色底，滚过的行文字顶端不会从下缘露出来。
+const STICKY_HEAD = 'sticky top-0 z-10 bg-neutral-100 pb-2 font-medium dark:bg-[#202020]';
+
 // 已经结束的阶段不需要再播放入场动画。
 function isSettled(phase) {
   return phase === 'done' || phase === 'dropped';
@@ -119,83 +125,85 @@ export function App() {
   const liveCount = routes.length;
 
   return (
-    <div className="app-shell relative min-h-screen text-neutral-900 dark:text-white">
+    <div className="app-shell relative min-h-screen text-neutral-900 dark:text-white min-[900px]:h-dvh min-[900px]:min-h-0 min-[900px]:overflow-hidden">
       <PageBackdrop />
-      <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-3 p-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]">
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-3 p-3 min-[900px]:h-full min-[900px]:min-h-0">
         {problems.length > 0 && (
-          <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 min-[900px]:col-span-2 dark:bg-black/35 dark:text-amber-100">
+          <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 dark:bg-black/35 dark:text-amber-100">
             {problems.join(' · ')}
             {error ? ` ${error}` : ''}
           </p>
         )}
 
-        <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]" aria-label="在途路由">
-          <div className="flex min-w-0 flex-col gap-3">
-            {activeRoute ? (
-              <RouteCard
-                route={activeRoute}
-                context={liveCount > 0 ? context.get(activeRoute.id) : null}
-                done={liveCount === 0}
-                liveCount={liveCount}
-              />
-            ) : (
-              <GlassCard blur={1} className="flex-1 rounded-[28px] p-5">
-                <p className="text-lg">现在没有在途请求</p>
-              </GlassCard>
-            )}
-          </div>
-          <QuotaCard quotas={state?.quotas} />
-        </section>
+        <div className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]">
+          <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]" aria-label="在途路由">
+            <div className="flex min-w-0 flex-col gap-3">
+              {activeRoute ? (
+                <RouteCard
+                  route={activeRoute}
+                  context={liveCount > 0 ? context.get(activeRoute.id) : null}
+                  done={liveCount === 0}
+                  liveCount={liveCount}
+                />
+              ) : (
+                <GlassCard blur={1} className="flex-1 rounded-[28px] p-5">
+                  <p className="text-lg">现在没有在途请求</p>
+                </GlassCard>
+              )}
+            </div>
+            <QuotaCard quotas={state?.quotas} />
+          </section>
 
-        <GlassCard blur={1} className="h-full min-w-0 rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
-          <div className="flex justify-center">
-            <PeriodTabs value={period} onChange={setPeriod} />
-          </div>
-          <div className="mt-2 flex items-end justify-between gap-2">
-            <p className="min-w-0 text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><RollingTokenText value={summary.total} /></p>
-            <span className="shrink-0 translate-y-[4px] text-lg whitespace-nowrap tabular-nums text-neutral-500 dark:text-white/70">
-              <RollingText text={formatCost(summary.cost, fxRate)} />
-            </span>
-          </div>
-          <dl className="mt-3 grid grid-cols-3 gap-x-2 text-sm">
-            <Stat label="输入" value={summary.input} />
-            <Stat label="输出" value={summary.output} />
-            <Stat label="命中率" text={formatHitRate(summary.hitRate)} />
-          </dl>
-          <div className="mt-3">
-            <UsageBars points={summary.series} period={period} />
-          </div>
-        </GlassCard>
+          <GlassCard blur={1} className="h-full min-w-0 rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
+            <div className="flex justify-center">
+              <PeriodTabs value={period} onChange={setPeriod} />
+            </div>
+            <div className="mt-2 flex items-end justify-between gap-2">
+              <p className="min-w-0 text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><RollingTokenText value={summary.total} /></p>
+              <span className="shrink-0 translate-y-[4px] text-lg whitespace-nowrap tabular-nums text-neutral-500 dark:text-white/70">
+                <RollingText text={formatCost(summary.cost, fxRate)} />
+              </span>
+            </div>
+            <dl className="mt-3 grid grid-cols-3 gap-x-2 text-sm">
+              <Stat label="输入" value={summary.input} />
+              <Stat label="输出" value={summary.output} />
+              <Stat label="命中率" text={formatHitRate(summary.hitRate)} />
+            </dl>
+            <div className="mt-3">
+              <UsageBars points={summary.series} period={period} />
+            </div>
+          </GlassCard>
+        </div>
 
-        <GlassCard blur={1} className="rounded-[28px] p-4 min-[900px]:col-span-2">
+        <GlassCard blur={1} className="flex min-w-0 flex-col rounded-[28px] p-4 min-[900px]:min-h-0 min-[900px]:flex-1">
           <h2 className="text-sm font-semibold text-neutral-800 dark:text-white/85">近期调用</h2>
-          <div className="mt-2 overflow-x-auto">
+          <div className="scroll-hidden mt-2 min-h-0 min-[900px]:flex-1 overflow-auto">
               {recent.length === 0 ? (
                 <p className="text-sm text-neutral-500 dark:text-white/60">这次启动之后还没有新完成的调用</p>
               ) : (
-                <table className="w-full min-w-[40rem] border-separate border-spacing-y-1 text-left text-sm">
+                <table className="w-full min-w-[40rem] text-left text-sm">
                   <thead className="text-neutral-500 dark:text-white/50">
                     <tr>
-                      <th className="font-medium">时间</th>
-                      <th className="font-medium">模型</th>
-                      <th className="font-medium">输入</th>
-                      <th className="font-medium">输出</th>
-                      <th className="font-medium">缓存</th>
-                      <th className="font-medium">耗时</th>
+                      <th className={STICKY_HEAD}>时间</th>
+                      <th className={STICKY_HEAD}>模型</th>
+                      <th className={STICKY_HEAD}>输入</th>
+                      <th className={STICKY_HEAD}>输出</th>
+                      <th className={STICKY_HEAD}>缓存</th>
+                      <th className={STICKY_HEAD}>耗时</th>
                     </tr>
                   </thead>
                   <tbody>
                     {recent.map((row) => (
                       <tr key={row.id} className="text-neutral-800 dark:text-white/85">
-                        <td className="pr-4 whitespace-nowrap">{formatTime(row.time)}</td>
-                        <td className="pr-4">
+                        <td className="py-1 pr-4 whitespace-nowrap">{formatTime(row.time)}</td>
+                        <td className="py-1 pr-4">
                           <span className={row.failed ? 'text-rose-700 dark:text-rose-200' : ''}>{formatModel(row.model || row.served)}</span>
                           <span className="ml-2 text-neutral-400 dark:text-white/45">{formatModel(row.provider)}</span>
                         </td>
-                        <td className="pr-4 tabular-nums"><TokenText value={row.input} unitClassName="font-normal" /></td>
-                        <td className="pr-4 tabular-nums"><TokenText value={row.output} unitClassName="font-normal" /></td>
-                        <td className="pr-4 tabular-nums"><TokenText value={(row.cache_read || 0) + (row.cache_write || 0)} unitClassName="font-normal" /></td>
-                        <td className="whitespace-nowrap">{formatMs(row.ms) || '—'}</td>
+                        <td className="py-1 pr-4 tabular-nums"><TokenText value={row.input} unitClassName="font-normal" /></td>
+                        <td className="py-1 pr-4 tabular-nums"><TokenText value={row.output} unitClassName="font-normal" /></td>
+                        <td className="py-1 pr-4 tabular-nums"><TokenText value={(row.cache_read || 0) + (row.cache_write || 0)} unitClassName="font-normal" /></td>
+                        <td className="py-1 whitespace-nowrap">{formatMs(row.ms) || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
