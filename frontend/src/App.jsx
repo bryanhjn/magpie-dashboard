@@ -36,6 +36,23 @@ function phasePath(from, to) {
 // 每个阶段至少停留这么久，透镜动画播完再进下一个。
 const PHASE_STEP_MIN = 700;
 
+// 纯色深灰底上没有多少可折射的内容。给卡片加强边缘：折射更深、饱和度略高、
+// 带一点色散，并补一条很淡的内描边，让圆角处能看出玻璃的厚度。
+const CARD_OPTICS = {
+  refraction: 2.6,
+  bendDepth: 0.85,
+  bendCurve: 6,
+  saturation: 1.9,
+  dispersion: 0.12,
+  borderColor: '#ffffff',
+  borderAlpha: 0.09,
+  borderWidth: 1,
+  outlineColor: '#000000',
+  outlineAlpha: 0.22,
+  fresnel: 1.25,
+  rim: 1.2,
+};
+
 // 卡内滚动时表头固定在顶部，用实色盖住下面滚过的行。
 // 行距用单元格内边距做（见下方 td 的 `py-1`），不用 `border-spacing`：后者会把表头
 // 推到表格顶端下方 4px，吸顶到 `top-0` 时会突然上移 4px。
@@ -126,7 +143,6 @@ export function App() {
 
   return (
     <div className="app-shell relative min-h-screen text-neutral-900 dark:text-white min-[900px]:h-dvh min-[900px]:min-h-0 min-[900px]:overflow-hidden">
-      <PageBackdrop />
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-3 p-3 min-[900px]:h-full min-[900px]:min-h-0">
         {problems.length > 0 && (
           <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 dark:bg-black/35 dark:text-amber-100">
@@ -146,7 +162,7 @@ export function App() {
                   liveCount={liveCount}
                 />
               ) : (
-                <GlassCard blur={1} className="flex-1 rounded-[28px] p-5">
+                <GlassCard blur={1} optics={CARD_OPTICS} className="flex-1 rounded-[28px] p-5">
                   <p className="text-lg">现在没有在途请求</p>
                 </GlassCard>
               )}
@@ -154,7 +170,7 @@ export function App() {
             <QuotaCard quotas={state?.quotas} />
           </section>
 
-          <GlassCard blur={1} className="h-full min-w-0 rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
+          <GlassCard blur={1} optics={CARD_OPTICS} className="h-full min-w-0 rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
             <div className="flex justify-center">
               <PeriodTabs value={period} onChange={setPeriod} />
             </div>
@@ -175,7 +191,7 @@ export function App() {
           </GlassCard>
         </div>
 
-        <GlassCard blur={1} className="flex min-w-0 flex-col rounded-[28px] p-4 min-[900px]:min-h-0 min-[900px]:flex-1">
+        <GlassCard blur={1} optics={CARD_OPTICS} className="flex min-w-0 flex-col rounded-[28px] p-4 min-[900px]:min-h-0 min-[900px]:flex-1">
           <h2 className="text-sm font-semibold text-neutral-800 dark:text-white/85">近期调用</h2>
           <div className="scroll-hidden mt-2 min-h-0 min-[900px]:flex-1 overflow-auto">
               {recent.length === 0 ? (
@@ -216,8 +232,6 @@ export function App() {
   );
 }
 
-const GRID_CELL = 28;
-
 function pickTarget(config) {
   const host = window.location.hostname;
   const onThisMachine = host === '127.0.0.1' || host === 'localhost' || host === '::1';
@@ -234,65 +248,13 @@ function pickTarget(config) {
   };
 }
 
-// 固定的方格线底图。用 canvas 而不是 CSS 渐变平铺：取景时超过 400 个平铺块会被
-// 整个丢掉，玻璃里就看不见线。fixed 让它不随内容滚动。
-function PageBackdrop() {
-  const canvasRef = useRef(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-    let queued = 0;
-    const paint = () => {
-      queued = 0;
-      const width = canvas.clientWidth;
-      const height = canvas.clientHeight;
-      if (!width || !height) return;
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      const nextWidth = Math.round(width * ratio);
-      const nextHeight = Math.round(height * ratio);
-      if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
-        canvas.width = nextWidth;
-        canvas.height = nextHeight;
-      }
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = document.documentElement.classList.contains('dark')
-        ? 'rgba(255, 255, 255, 0.22)'
-        : 'rgba(0, 0, 0, 0.25)';
-      for (let x = 0; x < width; x += GRID_CELL) ctx.fillRect(x, 0, 1, height);
-      for (let y = 0; y < height; y += GRID_CELL) ctx.fillRect(0, y, width, 1);
-    };
-    const schedule = () => {
-      if (!queued) queued = requestAnimationFrame(paint);
-    };
-    schedule();
-    const resize = new ResizeObserver(schedule);
-    resize.observe(canvas);
-    const theme = new MutationObserver(schedule);
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => {
-      resize.disconnect();
-      theme.disconnect();
-      if (queued) cancelAnimationFrame(queued);
-    };
-  }, []);
-  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 h-full w-full" />;
-}
-
-// 顶栏已经去掉，切换按钮以后放到别处时直接用这个 hook。
+// 背景固定为纯色 rgb(18, 19, 20)，只用深色主题：浅色主题的深色文字压在这个底色上会看不清。
+// 顶栏已经去掉；以后要加切换按钮时，先确认新背景能同时容纳两套文字颜色。
 export function useTheme() {
-  const [theme, setTheme] = useState(() => (document.documentElement.classList.contains('dark') ? 'dark' : 'light'));
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      localStorage.setItem('magpie-theme', theme);
-    } catch {
-      // The page still switches when storage is blocked.
-    }
-  }, [theme]);
-  return [theme, setTheme];
+    document.documentElement.classList.add('dark');
+  }, []);
+  return ['dark', () => {}];
 }
 
 function Stat({ label, value, text }) {
@@ -316,6 +278,7 @@ function QuotaCard({ quotas }) {
   return (
     <GlassCard
       blur={1}
+      optics={CARD_OPTICS}
       className="hidden h-full min-w-0 flex-col rounded-[28px] p-4 min-[900px]:flex"
       role="group"
       aria-label="账号额度"
@@ -538,6 +501,7 @@ function RouteCard({ route, context, done = false, liveCount = 0 }) {
   return (
     <GlassCard
       blur={1}
+      optics={CARD_OPTICS}
       className="flex-1 rounded-[28px] p-4"
       role="group"
       aria-label={route.account || route.model || route.id}

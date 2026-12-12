@@ -10,29 +10,26 @@ body,
 
 body {
   margin: 0;
-  background: #fff;
+  background: rgb(18, 19, 20);
   color: #171717;
 }
 
 html.dark body {
-  background: #0a0a0a;
+  background: rgb(18, 19, 20);
   color: #fff;
 }
 
 /*
- * 玻璃需要有明暗可折射，但看板常驻在 VS Code 的小窗里，不能用彩色底光。
- * 只留极弱的灰阶光斑给玻璃边缘一点层次，几乎看不出来。
+ * 底色仍是 rgb(18, 19, 20)，只叠一层几乎中性的冷灰光晕：
+ * 玻璃边缘需要一点明暗差才折得出东西，但饱和度和对比度都压到几乎察觉不到，
+ * 放在 VS Code 小窗里不会显得花。
  */
 .app-shell {
+  background-color: rgb(18, 19, 20);
   background-image:
-    radial-gradient(58% 50% at 18% 8%, rgb(0 0 0 / 0.04) 0%, rgb(0 0 0 / 0) 72%),
-    radial-gradient(54% 48% at 88% 26%, rgb(0 0 0 / 0.03) 0%, rgb(0 0 0 / 0) 72%);
-}
-
-html.dark .app-shell {
-  background-image:
-    radial-gradient(58% 50% at 18% 8%, rgb(255 255 255 / 0.035) 0%, rgb(255 255 255 / 0) 72%),
-    radial-gradient(54% 48% at 88% 26%, rgb(255 255 255 / 0.025) 0%, rgb(255 255 255 / 0) 72%);
+    radial-gradient(70% 58% at 22% 4%, rgb(126 142 172 / 0.038) 0%, rgb(126 142 172 / 0) 70%),
+    radial-gradient(62% 52% at 88% 34%, rgb(98 108 130 / 0.03) 0%, rgb(98 108 130 / 0) 70%);
+  background-attachment: fixed;
 }
 
 /* 页面仍可滚动，但不显示右侧滚动条。 */

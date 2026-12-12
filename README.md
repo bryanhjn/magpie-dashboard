@@ -24,26 +24,38 @@ frontend/     React + Vite + liquid-glass 看板
 
 ## 本地运行
 
-双击仓库根目录的 `start-dev.cmd` 即可同时启动伴生程序和看板开发服务器：脚本从 `frontend/public/config.js` 的 `local.token` 读取 `WATCH_TOKEN`，等两个服务就绪后打开 `http://127.0.0.1:5173`。关闭窗口会一并停止它们。下面的命令是等价的手动步骤。
+需要 Node.js 20 或更高版本，以及一个正在运行的 Magpie（默认 `http://127.0.0.1:3425`）。
 
-### 1. 启动后端
+### 一键启动
 
-需要 Node.js 20 或更高版本。
+双击仓库根目录的 `start-dev.cmd`。脚本会：
+
+1. 检查 Node.js，缺少依赖时自动 `npm install`。
+2. 从 `frontend/public/config.js` 的 `local.token` 读出 `WATCH_TOKEN`；没有这个文件时从 `config.example.js` 复制一份并提示填写。
+3. 启动伴生程序（`3480`）和 Vite 开发服务器（`5173`），两者都就绪后打开 `http://127.0.0.1:5173`。
+
+关闭脚本窗口会一并停止这次启动的两个进程。
+
+### 手动启动
+
+#### 1. 启动后端
 
 ```powershell
 cd backend
 $env:WATCH_TOKEN = "replace-with-a-long-random-token"
 $env:MAGPIE_URL = "http://127.0.0.1:3425"
-npm start
+npm.cmd start
 ```
 
 默认监听 `0.0.0.0:3480`。健康检查地址是 `http://127.0.0.1:3480/healthz`，该接口不需要令牌。
 
-### 2. 配置前端
+#### 2. 配置前端
+
+另开一个终端，启动前端：
 
 ```powershell
 cd frontend
-npm install
+npm.cmd install
 Copy-Item public/config.example.js public/config.js
 ```
 
@@ -59,13 +71,22 @@ window.WATCH_CONFIG = {
 
 当 `baseUrl` 为 `"auto"` 时，从 `127.0.0.1` 或 `localhost` 打开会使用 `local`，其他地址使用 `remote`。
 
-### 3. 启动前端
+#### 3. 启动前端
 
 ```powershell
-npm run dev
+npm.cmd run dev
 ```
 
 浏览器打开 `http://127.0.0.1:5173`。
+
+#### 4. 验证
+
+```powershell
+curl.exe http://127.0.0.1:3480/healthz
+curl.exe -H "Authorization: Bearer <your-token>" http://127.0.0.1:3480/api/snapshot
+```
+
+`/healthz` 返回 `{"ok":true}`，快照接口返回 JSON。有在途请求时，卡片右上角显示「实时」，说明 SSE 已连上。
 
 ## 配置
 
@@ -84,37 +105,86 @@ npm run dev
 
 ## Docker
 
-在 `backend/` 构建镜像：
+两个容器都只读、去掉全部 capabilities，并使用 `network_mode: "service:magpie"` 与 Magpie 共用网络命名空间。这样伴生程序访问 `127.0.0.1:3425` 才是 Magpie 自己的回环，Magpie 的 trace 接口也只对本机开放。
 
-```powershell
-docker build -t magpie-watch:local .
+### 1. 准备镜像
+
+仓库根目录的 `magpie-watch.tar` 和 `magpie-dashboard-web.tar` 是 `linux/amd64` 镜像，在部署机上导入：
+
+```bash
+docker load -i magpie-watch.tar
+docker load -i magpie-dashboard-web.tar
 ```
 
-将 `backend/compose.fragment.yml` 合并到现有 Magpie compose 中。伴生程序使用 `network_mode: "service:magpie"`，因此不要再为它声明 `ports` 或 `networks`；把 `3480` 的宿主机映射加到 Magpie 服务上。
+导入后的标签是 `magpie-watch:local` 和 `magpie-dashboard-web:local`。也可以在 `backend/` 用 `docker build -t magpie-watch:local .` 自行构建伴生程序镜像。
 
-`WATCH_TOKEN` 应由部署环境注入，不要写进 compose 文件或仓库。
+### 2. 准备令牌
 
-### 网页镜像
+两个容器共用同一个 `WATCH_TOKEN`，放在 Magpie compose 同目录的 `.env` 里，不要写进 compose 文件：
 
-网页也可以放进同一个 compose，对外只开一个端口：
+```bash
+WATCH_TOKEN=replace-with-a-long-random-token
+```
+
+用 `openssl rand -hex 32` 之类的方式生成。
+
+### 3. 合并 compose 片段
+
+把 `backend/compose.fragment.yml` 和 `frontend/compose.fragment.yml` 里的服务追加到现有 Magpie 的 `services:` 下。两者都不写 `ports` 和 `networks`。
+
+然后在 `magpie` 服务的 `ports` 里追加网页端口：
+
+```yaml
+services:
+  magpie:
+    ports:
+      - "3481:3481"   # 看板网页
+```
+
+只有需要让局域网或别的程序直接访问伴生接口时，才再加 `"3480:3480"`；网页容器在内部已经通过 `127.0.0.1:3480` 访问它，不需要对外暴露。
+
+### 4. 启动
+
+```bash
+docker compose up -d
+```
+
+第一次部署必须带上 `magpie`：`3481` 的端口映射写在 magpie 服务上，只有重建 magpie 才会生效。这会短暂重启 Magpie 网关。
+
+之后只更新这两个镜像时，可以只重建它们，不影响 Magpie：
+
+```bash
+docker compose up -d --force-recreate magpie-watch magpie-dashboard-web
+```
+
+### 5. 验证
+
+```bash
+docker compose ps
+curl -fsS http://127.0.0.1:3481/healthz
+```
+
+网页容器的 `/healthz` 返回 `ok`。浏览器打开 `http://<部署机地址>:3481` 能看到实时数据即可。页面走同源代理，`/api/*` 由网页容器转发到伴生程序，浏览器不会拿到 `WATCH_TOKEN`。在 PowerShell 里把 `curl` 换成 `curl.exe`。
+
+### 更新前端
+
+改了 `frontend/` 之后重新构建并打包：
 
 ```powershell
 cd frontend
 npm.cmd run build
 ```
 
-打包和导入用仓库根目录的 `magpie-dashboard-web.tar`（标签 `magpie-dashboard-web:local`）。合并 `frontend/compose.fragment.yml`，同样使用 `network_mode: "service:magpie"`，把 `3481` 加到 Magpie 服务的 ports 里。
-
-网页容器会托管页面并把 `/api/*` 代理到 `127.0.0.1:3480`，令牌由 `WATCH_TOKEN` 在服务端注入，浏览器拿不到。
+再用 `backend/scripts/pack-image.mjs` 生成新的 `magpie-dashboard-web.tar`（把 `server.mjs` 和 `dist/` 放进暂存目录，`--cmd node --cmd server.mjs --port 3481`），导入后执行上面的 `--force-recreate`。
 
 ## 测试
 
 ```powershell
 cd backend
-npm test
+npm.cmd test
 
 cd ..\frontend
-npm run build
+npm.cmd run build
 ```
 
 ## 安全说明
