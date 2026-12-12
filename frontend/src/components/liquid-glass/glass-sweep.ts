@@ -430,7 +430,7 @@ function bandOf(): Band | null {
   if (band !== undefined) return band
   band = null
   const canvas = document.createElement('canvas')
-  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true })
+  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true, depth: false, stencil: false })
   if (!gl) return null
   const compile = (type: number, source: string) => {
     const shader = gl.createShader(type)
@@ -1031,7 +1031,21 @@ const canSweep = () => typeof document !== 'undefined' && !document.hidden && ty
  * unseen) would have the picture taken again every 120 ms.
  */
 const leanAround = (at: { x: number; y: number }, span: number | undefined, keep: Element | undefined, above?: number) =>
-  leanPage(at, { span: span ?? Math.min(innerWidth, innerHeight), keep, above, skip: keep && ((element) => element === keep) })
+  leanPage(at, { span: span ?? Math.min(innerWidth, innerHeight), keep, soft: roomOf(keep), above, skip: keep && ((element) => element === keep) })
+
+/**
+ * The room a box marked `data-sweep-keep` leaves around its control: its narrowest padding, in
+ * CSS px. The picture of the leaning page fades out over it, from the box's edge inwards, so the
+ * light a thumb that ended in success casts past its edge (its halo reaches some 70 px) fades
+ * with it: a box cannot always be that roomy (a line of text stands right above the slide), and
+ * the picture's edge would cut the light off on a line, plain on a dark page. The control itself
+ * (no box) has no room, and its picture ends at its edge as before.
+ */
+const roomOf = (keep: Element | undefined) => {
+  if (!keep?.hasAttribute('data-sweep-keep')) return 0
+  const style = getComputedStyle(keep)
+  return Math.max(0, Math.min(parseFloat(style.paddingTop), parseFloat(style.paddingRight), parseFloat(style.paddingBottom), parseFloat(style.paddingLeft)) || 0)
+}
 
 /**
  * What was pressed goes in with the page (`SWEEP.sink`): it is left out of the page's picture, so
@@ -1520,7 +1534,7 @@ export function warmSweep(control?: Element, from: SweepFrom = SWEEP.from): () =
     () => {
       if (!control?.isConnected) return
       const { at, keep, span, above } = sweepFrom(control, from)
-      warmLean(at, { span: span ?? Math.min(innerWidth, innerHeight), keep, above, skip: keep && ((element) => element === keep) })
+      warmLean(at, { span: span ?? Math.min(innerWidth, innerHeight), keep, soft: roomOf(keep), above, skip: keep && ((element) => element === keep) })
     },
     () => void (SWEEP.look === 'wave' && waveOf() ? null : bandOf()),
   ]

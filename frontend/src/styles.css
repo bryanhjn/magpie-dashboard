@@ -19,6 +19,22 @@ html.dark body {
   color: #fff;
 }
 
+/*
+ * 玻璃需要有明暗可折射，但看板常驻在 VS Code 的小窗里，不能用彩色底光。
+ * 只留极弱的灰阶光斑给玻璃边缘一点层次，几乎看不出来。
+ */
+.app-shell {
+  background-image:
+    radial-gradient(58% 50% at 18% 8%, rgb(0 0 0 / 0.04) 0%, rgb(0 0 0 / 0) 72%),
+    radial-gradient(54% 48% at 88% 26%, rgb(0 0 0 / 0.03) 0%, rgb(0 0 0 / 0) 72%);
+}
+
+html.dark .app-shell {
+  background-image:
+    radial-gradient(58% 50% at 18% 8%, rgb(255 255 255 / 0.035) 0%, rgb(255 255 255 / 0) 72%),
+    radial-gradient(54% 48% at 88% 26%, rgb(255 255 255 / 0.025) 0%, rgb(255 255 255 / 0) 72%);
+}
+
 /* 页面仍可滚动，但不显示右侧滚动条。 */
 html {
   scrollbar-width: none;

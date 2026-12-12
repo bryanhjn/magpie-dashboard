@@ -119,7 +119,7 @@ export function App() {
   const liveCount = routes.length;
 
   return (
-    <div className="relative min-h-screen text-neutral-900 dark:text-white">
+    <div className="app-shell relative min-h-screen text-neutral-900 dark:text-white">
       <PageBackdrop />
       <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-3 p-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]">
         {problems.length > 0 && (
