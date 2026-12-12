@@ -4,7 +4,7 @@ import test from 'node:test';
 import { startApp } from '../src/app.js';
 import { Collector, sleep } from '../src/collect.js';
 import { MagpieError } from '../src/magpie.js';
-import { publicContext, publicModel, publicRouteAccount, publicSummary, publicUsageRow, routeId36 } from '../src/redact.js';
+import { publicContext, publicModel, publicQuotas, publicRouteAccount, publicSummary, publicUsageRow, routeId36 } from '../src/redact.js';
 import { Store } from '../src/store.js';
 
 const SECRET = {
@@ -71,6 +71,55 @@ test('route ids use the same base36 as magpie route events', () => {
   assert.equal(routeId36(36), '10');
   assert.equal(routeId36(35), 'z');
   assert.equal(routeId36(1796898760388), BigInt(1796898760388).toString(36));
+});
+
+test('quotas keep only Grok, Trae CN and Copilot figures', () => {
+  const now = Date.parse('2026-12-13T02:00:00Z');
+  const resetsAt = '2026-12-18T08:00:00Z';
+  const quotas = publicQuotas({
+    data: [
+      {
+        provider: 'grok',
+        user: SECRET.email,
+        error: SECRET.error,
+        readAt: '2026-12-11T07:59:00Z',
+        windows: [{ name: '7 days', used: 33, remaining: 67, resetsAt }],
+      },
+      {
+        provider: 'trae-cn',
+        user: 'first',
+        readAt: '2026-12-11T07:59:30Z',
+        windows: [{ name: 'Credits', used: 50, amount: 100, limit: 200, unit: 'credits', resetsAt }],
+      },
+      {
+        provider: 'trae-cn',
+        user: 'second',
+        windows: [{ name: 'Credits', amount: 30, limit: 60, unit: 'credits', resetsAt }],
+      },
+      {
+        provider: 'copilot',
+        user: SECRET.account,
+        windows: [{ name: 'Premium requests', used: 14.055, remaining: 85.945, display: '843.3 / 6000', resetsAt }],
+      },
+      {
+        provider: 'codex',
+        user: SECRET.email,
+        windows: [{ name: '30 days', used: 5, remaining: 95, resetsAt }],
+      },
+    ],
+  }, now);
+  assert.equal(quotas.grok.remaining, 67);
+  assert.equal(quotas.grok.pace, -8);
+  assert.equal(quotas.grok.paceAt, 75);
+  assert.equal(quotas.trae.total.available, 130);
+  assert.equal(quotas.trae.total.used, 130);
+  assert.equal(quotas.trae.total.limit, 260);
+  assert.deepEqual(quotas.trae.rows.map((item) => item.name), ['first', 'second']);
+  assert.equal(quotas.copilot.available, 5156.7);
+  assert.equal(quotas.copilot.used, 843.3);
+  assert.equal(quotas.copilot.limit, 6000);
+  const encoded = JSON.stringify(quotas);
+  for (const secret of Object.values(SECRET)) assert.equal(encoded.includes(secret), false, 'secret leaked');
 });
 
 test('redaction keeps tokens and drops prompt, account, path, and error text', () => {
@@ -475,6 +524,18 @@ test('the public API requires the token and does not leak magpie fields', async 
       });
       return;
     }
+    if (url.pathname === '/v1/magpie/quotas') {
+      sendJson(res, 200, {
+        object: 'list',
+        data: [{
+          provider: 'grok',
+          user: SECRET.email,
+          error: SECRET.error,
+          windows: [{ name: '7 days', used: 33, remaining: 67, resetsAt: '2026-12-18T08:00:00Z' }],
+        }],
+      });
+      return;
+    }
     sendJson(res, 404, { error: { code: 'missing', message: SECRET.error } });
   });
   const app = await startApp({
@@ -494,6 +555,7 @@ test('the public API requires the token and does not leak magpie fields', async 
     await waitFor(() => {
       const snap = app.store.snapshot();
       return snap.models.length === 1
+        && snap.quotas?.grok?.remaining === 67
         && snap.usage.summaries.today?.calls === 53
         && snap.usage.summaries['7d']
         && snap.usage.summaries['30d']
@@ -506,7 +568,7 @@ test('the public API requires the token and does not leak magpie fields', async 
     const headers = { authorization: 'Bearer test-token' };
     const headerToken = await fetch(app.url + '/api/models', { headers: { 'x-watch-token': 'test-token' } });
     assert.equal(headerToken.status, 200);
-    const paths = ['/api/snapshot', '/api/routes', '/api/context', '/api/concurrency', '/api/models', '/api/usage', '/api/usage/requests'];
+    const paths = ['/api/snapshot', '/api/routes', '/api/context', '/api/concurrency', '/api/models', '/api/quotas', '/api/usage', '/api/usage/requests'];
     const bodies = [];
     for (const path of paths) {
       const response = await fetch(app.url + path, { headers });

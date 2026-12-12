@@ -235,6 +235,12 @@ export type GlassView = {
    */
   grow?: number
   /**
+   * Least device pixels per CSS px this glass is drawn at (1 when left out). The small glass of a
+   * badge asks for 2: at a browser zoom or page scale that is not 100% the compositor resamples
+   * its canvas, and a 12px label drawn 1:1 turns soft. Drawn at 2×, it is only ever shrunk.
+   */
+  minPixelRatio?: number
+  /**
    * `true`: this glass is a button (see "The light of a press", above GLOW). A press on it lets
    * light in where it lands (GLOW), on top of the light every glass takes under a press (LIGHT).
    * Left out, the glass is a surface (a card, a menu, a lens) and takes LIGHT alone. The engine
@@ -2427,7 +2433,7 @@ function createEngine(): GlassEngine | null {
       st.width = `${m.width}px`
       st.height = `${m.height}px`
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, v.minPixelRatio ?? 1), 2)
     const devW = Math.max(2, Math.round(m.width * dpr))
     const devH = Math.max(2, Math.round(m.height * dpr))
     if (v.canvas.width !== devW || v.canvas.height !== devH) {

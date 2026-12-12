@@ -58,6 +58,7 @@ export class Collector {
       summaries: 15000,
       all: 60000,
       models: 60000,
+      quotas: 60000,
       trace: 1000,
       fx: 24 * 60 * 60 * 1000,
       ...(options.intervals || {}),
@@ -75,6 +76,7 @@ export class Collector {
     this.every(() => this.pollSummaries(false), this.intervals.summaries, signal);
     this.every(() => this.pollSummaries(true), this.intervals.all, signal);
     this.every(() => this.pollModels(), this.intervals.models, signal);
+    this.every(() => this.pollQuotas(), this.intervals.quotas, signal);
     this.every(() => this.pollTrace(), this.intervals.trace, signal);
     this.every(() => this.pollFx(), this.intervals.fx, signal);
     return () => this.stop();
@@ -158,6 +160,14 @@ export class Collector {
       this.store.setModels(await this.client.models());
     } catch (error) {
       this.store.mark('models', codeOf(error));
+    }
+  }
+
+  async pollQuotas() {
+    try {
+      this.store.setQuotas(await this.client.quotas());
+    } catch (error) {
+      this.store.mark('quotas', codeOf(error));
     }
   }
 

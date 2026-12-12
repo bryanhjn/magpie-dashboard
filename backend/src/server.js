@@ -90,6 +90,9 @@ export function handleRequest(req, res, config, store) {
     case '/api/models':
       sendJson(res, 200, { models: current.models }, origin);
       return;
+    case '/api/quotas':
+      sendJson(res, 200, current.quotas, origin);
+      return;
     case '/api/usage':
       sendJson(res, 200, current.usage.summaries, origin);
       return;

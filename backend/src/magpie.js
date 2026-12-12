@@ -146,6 +146,11 @@ export class MagpieClient {
     return this.getJson('/v1/magpie/trace');
   }
 
+  // 账号额度。和 trace 一样只从回环地址读，不在容器外直接问供应商。
+  quotas() {
+    return this.getJson('/v1/magpie/quotas', 20000);
+  }
+
   // 请求账本：包含其他电脑同步来的调用，概览汇总只有本机。
   usageLedger(period) {
     return this.getJson('/v1/magpie/usage/requests?period=' + encodeURIComponent(period) + '&limit=1');
@@ -155,8 +160,8 @@ export class MagpieClient {
     return this.getJson('/v1/magpie/usage/requests?cursor=' + encodeURIComponent(cursor));
   }
 
-  async getJson(path) {
-    const response = await this.request(path, undefined, this.timeoutMs);
+  async getJson(path, timeoutMs = this.timeoutMs) {
+    const response = await this.request(path, undefined, timeoutMs);
     const text = await response.text();
     if (!response.ok) {
       const code = errorCode(response.status, text);

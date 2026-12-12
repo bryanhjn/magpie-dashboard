@@ -194,6 +194,192 @@ export function publicConcurrency(body) {
   };
 }
 
+const QUOTA_PROVIDERS = new Set(['grok', 'trae-cn', 'trae', 'copilot']);
+
+function quotaProvider(card) {
+  const id = typeof card?.provider === 'string' ? card.provider.trim().toLowerCase() : '';
+  return QUOTA_PROVIDERS.has(id) ? (id === 'trae' ? 'trae-cn' : id) : '';
+}
+
+function quotaWindow(card, pick) {
+  const windows = Array.isArray(card?.windows) ? card.windows : [];
+  return windows.find((window) => window && typeof window === 'object' && pick(window)) || null;
+}
+
+function quotaNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function quotaRound(value, digits = 2) {
+  if (value === null || value === undefined) return undefined;
+  const scale = 10 ** digits;
+  return Math.round(value * scale) / scale;
+}
+
+function quotaTime(value) {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+}
+
+function quotaAmount(text) {
+  const value = Number(String(text).replace(/,/g, ''));
+  return Number.isFinite(value) ? value : null;
+}
+
+// Magpie 的 QuotaWindow.Pace：已用百分比减去窗口时间已经走过的百分比。
+function quotaSpan(name) {
+  const text = typeof name === 'string' ? name.trim() : '';
+  const match = /(\d+)\s*(hours?|hrs?|h|days?|d|weeks?|wks?|w|months?)\b/i.exec(text);
+  if (match) {
+    const count = Number(match[1]);
+    const unit = match[2].toLowerCase();
+    if (count > 0) {
+      if (unit.startsWith('h')) return count * 60 * 60 * 1000;
+      if (unit.startsWith('d')) return count * 24 * 60 * 60 * 1000;
+      if (unit.startsWith('w')) return count * 7 * 24 * 60 * 60 * 1000;
+      if (unit.startsWith('m')) return count * 30 * 24 * 60 * 60 * 1000;
+    }
+  }
+  const lower = text.toLowerCase();
+  if (lower.includes('daily')) return 24 * 60 * 60 * 1000;
+  if (lower.includes('weekly')) return 7 * 24 * 60 * 60 * 1000;
+  if (lower.includes('monthly')) return 30 * 24 * 60 * 60 * 1000;
+  return 0;
+}
+
+// 按「剩余」的口径给配速：正数是比平均进度多剩，负数是花得比平均快。
+// 同时给出平均进度线在剩余条上的位置（100 - 已过时间占比）。
+function quotaPace(window, at, spanOverride = 0) {
+  const used = quotaNumber(window?.used);
+  const end = typeof window?.resetsAt === 'string' ? Date.parse(window.resetsAt) : NaN;
+  const span = spanOverride || quotaSpan(window?.name);
+  if (used === null || !Number.isFinite(end) || !span || !Number.isFinite(at)) return undefined;
+  const start = end - span;
+  if (!(at > start && at < end)) return undefined;
+  const even = (100 * (at - start)) / (end - start);
+  return {
+    pace: quotaRound(even - used, 1),
+    at: quotaRound(100 - even, 1),
+  };
+}
+
+// Copilot 的窗口名（Premium requests）不带长度，但重置在每月 1 日 00:00 UTC，
+// 按 Magpie 的 cycleStart 取上个月同一天作为起点。
+function quotaMonthSpan(window) {
+  const end = typeof window?.resetsAt === 'string' ? Date.parse(window.resetsAt) : NaN;
+  if (!Number.isFinite(end)) return 0;
+  const e = new Date(end);
+  const start = Date.UTC(e.getUTCFullYear(), e.getUTCMonth() - 1, e.getUTCDate(), e.getUTCHours(), e.getUTCMinutes(), e.getUTCSeconds());
+  return end - start;
+}
+
+function quotaAccountName(card, index) {
+  const name = accountLabel(card?.alias) || accountLabel(card?.user);
+  if (name && !name.includes('@')) return name;
+  return `账号 ${index + 1}`;
+}
+
+function quotaGrok(card, at) {
+  if (!card) return null;
+  const window = quotaWindow(card, (item) => !item.unlimited && quotaNumber(item.remaining) !== null) || quotaWindow(card, () => true);
+  if (!window) return null;
+  const used = quotaNumber(window.used);
+  const remaining = quotaNumber(window.remaining) ?? (used === null ? null : 100 - used);
+  const pace = quotaPace(window, at);
+  return {
+    remaining: quotaRound(remaining, 1),
+    used: quotaRound(used, 1),
+    pace: pace?.pace,
+    paceAt: pace?.at,
+    resetsAt: quotaTime(window.resetsAt),
+  };
+}
+
+function quotaCredits(card, index) {
+  const window = quotaWindow(card, (item) => quotaNumber(item.limit) !== null || item.unit === 'credits') || quotaWindow(card, () => true);
+  if (!window) return null;
+  const limit = quotaNumber(window.limit);
+  let used = quotaNumber(window.amount);
+  const usedShare = quotaNumber(window.used);
+  const remainingShare = quotaNumber(window.remaining);
+  if (used === null && limit !== null && usedShare !== null) used = (limit * usedShare) / 100;
+  let available = limit !== null && used !== null ? Math.max(0, limit - used) : null;
+  if (available === null && limit !== null && remainingShare !== null) available = (limit * remainingShare) / 100;
+  return {
+    name: quotaAccountName(card, index),
+    available: quotaRound(available, 2),
+    used: quotaRound(used, 2),
+    limit: quotaRound(limit, 2),
+  };
+}
+
+function quotaTrae(cards) {
+  const rows = cards.map(quotaCredits).filter(Boolean);
+  if (rows.length === 0) return null;
+  const total = { available: 0, used: 0, limit: 0 };
+  let known = 0;
+  for (const account of rows) {
+    if (account.available !== undefined && account.used !== undefined) {
+      total.available += account.available;
+      total.used += account.used;
+      known += 1;
+    }
+    if (account.limit !== undefined) total.limit += account.limit;
+  }
+  return {
+    total: known > 0
+      ? {
+          available: quotaRound(total.available, 2),
+          used: quotaRound(total.used, 2),
+          limit: quotaRound(total.limit, 2),
+        }
+      : null,
+    rows,
+  };
+}
+
+function quotaCopilot(card, at) {
+  if (!card) return null;
+  const window = quotaWindow(card, (item) => /premium/i.test(String(item.name || '')))
+    || quotaWindow(card, (item) => !item.unlimited);
+  if (!window) return null;
+  const display = typeof window.display === 'string' ? window.display : '';
+  const match = /([\d.,]+)\s*\/\s*([\d.,]+)/.exec(display);
+  let used = match ? quotaAmount(match[1]) : quotaNumber(window.amount);
+  let limit = match ? quotaAmount(match[2]) : quotaNumber(window.limit);
+  if (used === null && limit !== null && quotaNumber(window.used) !== null) {
+    used = (limit * quotaNumber(window.used)) / 100;
+  }
+  const available = limit !== null && used !== null ? Math.max(0, limit - used) : null;
+  const pace = quotaPace(window, at, quotaMonthSpan(window));
+  return {
+    available: quotaRound(available, 2),
+    used: quotaRound(used, 2),
+    limit: quotaRound(limit, 2),
+    pace: pace?.pace,
+    paceAt: pace?.at,
+    resetsAt: quotaTime(window.resetsAt),
+  };
+}
+
+// 只重建 Grok / Trae CN / Copilot 三家的额度，不带邮箱、错误原文和供应商明细。
+export function publicQuotas(body, now = Date.now()) {
+  const cards = body && Array.isArray(body.data) ? body.data : [];
+  const at = Number.isFinite(now) ? now : Date.now();
+  let readAt = 0;
+  for (const card of cards) {
+    const time = typeof card?.readAt === 'string' ? Date.parse(card.readAt) : NaN;
+    if (Number.isFinite(time) && time > readAt) readAt = time;
+  }
+  const traeCards = cards.filter((card) => quotaProvider(card) === 'trae-cn');
+  return {
+    updated: new Date(readAt || at).toISOString(),
+    grok: quotaGrok(cards.find((card) => quotaProvider(card) === 'grok'), at),
+    trae: quotaTrae(traeCards),
+    copilot: quotaCopilot(cards.find((card) => quotaProvider(card) === 'copilot'), at),
+  };
+}
+
 function mapRows(list, mapRow) {
   if (!Array.isArray(list)) return undefined;
   return list.map(mapRow).filter(Boolean);

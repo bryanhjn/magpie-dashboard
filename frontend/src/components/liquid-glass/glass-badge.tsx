@@ -92,6 +92,8 @@ export function GlassBadge({
       ctx,
       dirty: true,
       visible: false,
+      // 缩放（浏览器缩放或响应式预览）时 1:1 画布会被重采样，小字发虚；Badge 固定按 2× 画。
+      minPixelRatio: 2,
       step: (dt, reduced) => {
         still = reduced
         // `fixedStill` 只停滚动，不走 reduced-motion 的扁平渲染，玻璃轮廓才和滚动时一致。
@@ -172,11 +174,12 @@ export function GlassBadge({
               back.font = font
               back.textBaseline = 'middle'
               back.fillStyle = ink
-              const mid = h / 2 + 0.5
+              // 滚动和静止两条路径共用同一基线；此前滚动比静止高 0.5px，看起来偏上。
+              const mid = h / 2 + 1
               if (still || fixedStill) {
                 back.textAlign = 'center'
                 // 数字字形（如 23:41）的下沉比拉丁字母少，基线按视觉微调。
-                back.fillText(children, w / 2, mid + 0.5)
+                back.fillText(children, w / 2, mid)
                 return
               }
               const tw = back.measureText(children).width + 12
@@ -192,7 +195,8 @@ export function GlassBadge({
             magnify: 0.1,
             dispersion: 0.12,
             blurCenter: 0,
-            blurEdge: 2.2,
+            // 0：Badge 按 2× 画，不能让引擎把背景降到半分辨率（那会连文字一起糊掉）。
+            blurEdge: 0,
             frost: 0,
           },
           cursorLight: true,

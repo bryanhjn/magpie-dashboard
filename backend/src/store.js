@@ -3,6 +3,7 @@ import {
   publicContext,
   publicGone,
   publicModel,
+  publicQuotas,
   publicRoute,
   publicRouteAccount,
   publicSummary,
@@ -36,6 +37,7 @@ export class Store {
     this.concurrency = { requests: 0, waiting: 0, tools: 0 };
     this.models = [];
     this.modelWindows = new Map();
+    this.quotas = null;
     this.summaries = {};
     this.usageRows = new Map();
     this.recentDeleted = [];
@@ -50,6 +52,7 @@ export class Store {
       usage: 'starting',
       summaries: 'starting',
       models: 'starting',
+      quotas: 'starting',
       trace: 'starting',
       fx: 'starting',
     };
@@ -120,6 +123,7 @@ export class Store {
       },
       fx: this.fx ? { ...this.fx } : null,
       models: this.models.map((item) => ({ ...item })),
+      quotas: this.quotas ? { ...this.quotas } : null,
       status: copyStatus(this.status, this.usageGap),
     };
   }
@@ -243,6 +247,13 @@ export class Store {
     this.mark('trace', 'ok');
     if (changed) this.emit('context', context.map((item) => ({ ...item })));
     if (routesChanged) this.emit('routes', this.routesView());
+  }
+
+  setQuotas(body) {
+    const pub = publicQuotas(body);
+    this.quotas = pub;
+    this.mark('quotas', 'ok');
+    this.emit('quotas', { ...pub });
   }
 
   noteSummaryBusy(retryAfterMs) {

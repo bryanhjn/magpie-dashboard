@@ -136,7 +136,7 @@ export function App() {
               </GlassCard>
             )}
           </div>
-          <GlassCard blur={1} className="hidden rounded-[28px] p-4 min-[900px]:block" aria-hidden="true" />
+          <QuotaCard quotas={state?.quotas} />
         </section>
 
         <GlassCard blur={1} className="h-full rounded-[28px] px-4 pt-4 pb-3" role="group" aria-label="今天的 token">
@@ -283,10 +283,169 @@ export function useTheme() {
 function Stat({ label, value, text }) {
   return (
     <div>
-      <dt className="text-neutral-500 dark:text-white/55">{label}</dt>
-      <dd className="mt-0.5 whitespace-nowrap tabular-nums">{text ?? <TokenText value={value} unitClassName="font-normal" />}</dd>
+      <dt className="text-[11px] leading-5 text-neutral-500 dark:text-white/55">{label}</dt>
+      <dd className="mt-0.5 text-[16px] leading-5 whitespace-nowrap tabular-nums">{text ?? <TokenText value={value} unitClassName="font-normal" />}</dd>
     </div>
   );
+}
+
+// 路由卡右侧的账号额度：Grok / Trae CN / Copilot 三组五行，组间细线分隔。
+function QuotaCard({ quotas }) {
+  const grok = quotas?.grok || null;
+  const trae = quotas?.trae || null;
+  const copilot = quotas?.copilot || null;
+  // 固定两行：两个 Trae CN 账号，缺一个也用占位行补齐，卡片高度不跳。
+  const accounts = [0, 1].map((index) => trae?.rows?.[index] || null);
+  return (
+    <GlassCard
+      blur={1}
+      className="hidden h-full flex-col rounded-[28px] p-4 min-[900px]:flex"
+      role="group"
+      aria-label="账号额度"
+    >
+      <div className="flex flex-1 flex-col justify-between">
+        <QuotaGrok grok={grok} />
+        <div className="h-px bg-black/[0.08] dark:bg-white/10" aria-hidden="true" />
+        <QuotaTrae trae={trae} accounts={accounts} />
+        <div className="h-px bg-black/[0.08] dark:bg-white/10" aria-hidden="true" />
+        <QuotaCopilot copilot={copilot} />
+      </div>
+    </GlassCard>
+  );
+}
+
+function QuotaGrok({ grok }) {
+  const remaining = typeof grok?.remaining === 'number' ? Math.max(0, Math.min(100, grok.remaining)) : null;
+  const pace = formatQuotaPace(grok?.pace);
+  return (
+    <div>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full bg-neutral-400 dark:bg-white/45" aria-hidden="true" />
+        <span className="text-[13px] font-semibold">Grok</span>
+        <span className="text-[10px] text-neutral-400 dark:text-white/35">周额度</span>
+      </div>
+      <QuotaMeter percent={remaining} paceAt={grok?.paceAt} />
+      <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-neutral-500 dark:text-white/45">
+        <span className="text-[13px] font-semibold tabular-nums text-neutral-900 dark:text-white">
+          {remaining === null ? '—' : formatQuotaPercent(remaining)}
+        </span>
+        <span aria-hidden className="text-neutral-400 dark:text-white/30">·</span>
+        <span className="whitespace-nowrap">
+          配速 <span className={paceClass(grok?.pace)}>{pace}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function QuotaTrae({ trae, accounts }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="size-1.5 shrink-0 rounded-full bg-teal-500/80" aria-hidden="true" />
+          <span className="text-[13px] font-semibold">Trae CN</span>
+          <span className="text-[10px] text-neutral-400 dark:text-white/35">积分</span>
+        </div>
+        <span className="text-[10px] whitespace-nowrap text-neutral-400 dark:text-white/35">可用 / 全部</span>
+      </div>
+      <div className="mt-1 space-y-0.5">
+        <QuotaRow label="合计" pair={trae?.total} strong />
+        {accounts.map((account, index) => (
+          <QuotaRow key={account?.name || `account-${index}`} label={account?.name || `账号 ${index + 1}`} pair={account} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function QuotaCopilot({ copilot }) {
+  const remaining = typeof copilot?.available === 'number' && typeof copilot?.limit === 'number' && copilot.limit > 0
+    ? Math.max(0, Math.min(100, (copilot.available / copilot.limit) * 100))
+    : null;
+  const pace = formatQuotaPace(copilot?.pace);
+  return (
+    <div>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full bg-sky-500/80" aria-hidden="true" />
+        <span className="text-[13px] font-semibold">Copilot</span>
+      </div>
+      <QuotaMeter percent={remaining} paceAt={copilot?.paceAt} />
+      <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-neutral-500 dark:text-white/45">
+        <span className="text-[13px] font-semibold tabular-nums text-neutral-900 dark:text-white">
+          {formatQuotaNumber(copilot?.used)} / {formatQuotaNumber(copilot?.limit)}
+        </span>
+        <span aria-hidden className="text-neutral-400 dark:text-white/30">·</span>
+        <span className="whitespace-nowrap">
+          配速 <span className={paceClass(copilot?.pace)}>{pace}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// 余额条：填充表示剩余，竖线是「按平均速度到现在应剩多少」的配速线。
+function QuotaMeter({ percent, paceAt }) {
+  const fill = typeof percent === 'number' && Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null;
+  const mark = typeof paceAt === 'number' && Number.isFinite(paceAt) ? Math.max(0, Math.min(100, paceAt)) : null;
+  return (
+    <div className="relative mt-2 h-2.5">
+      <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+        <div className="h-full rounded-full bg-neutral-900/80 dark:bg-white/85" style={{ width: `${fill ?? 0}%` }} />
+      </div>
+      {mark !== null && (
+        <span
+          aria-hidden
+          className="absolute top-0 h-full w-0.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)] dark:bg-neutral-900 dark:shadow-[0_0_0_1px_rgba(255,255,255,0.55)]"
+          style={{ left: `${mark}%` }}
+        />
+      )}
+    </div>
+  );
+}
+
+function QuotaRow({ label, pair, strong = false }) {
+  const available = formatQuotaNumber(pair?.available);
+  const used = formatQuotaNumber(pair?.used);
+  const limit = formatQuotaNumber(pair?.limit);
+  return (
+    <div className="flex items-baseline justify-between gap-2 text-[12px] leading-[1.35]">
+      <span className={`min-w-0 truncate ${strong ? 'font-medium text-neutral-800 dark:text-white/85' : 'text-neutral-600 dark:text-white/65'}`}>
+        {label}
+      </span>
+      <span className="shrink-0 whitespace-nowrap tabular-nums">
+        <span className={strong ? 'font-medium text-neutral-900 dark:text-white' : 'text-neutral-800 dark:text-white/85'}>{available}</span>
+        <span className="mx-1 text-neutral-400 dark:text-white/30">/</span>
+        <span className="text-neutral-500 dark:text-white/45">{limit}</span>
+      </span>
+    </div>
+  );
+}
+
+function paceClass(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.round(value) === 0) {
+    return 'font-medium text-neutral-700 dark:text-white/70';
+  }
+  return value > 0
+    ? 'font-medium text-amber-700 dark:text-amber-300/90'
+    : 'font-medium text-emerald-700 dark:text-emerald-300/90';
+}
+
+function formatQuotaPercent(value) {
+  return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value)}%`;
+}
+
+function formatQuotaPace(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const points = Math.round(value);
+  if (points > 0) return `+${points}%`;
+  if (points < 0) return `−${Math.abs(points)}%`;
+  return '±0%';
+}
+
+function formatQuotaNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value);
 }
 
 function LiveRoutes({ routes, context, fallback }) {
@@ -353,7 +512,6 @@ function RouteCard({ route, context, last = false, tabs = null }) {
   const firstToken = formatMs(route.ttft_ms);
   const meta = [
     route.fallback ? '回退' : '',
-    route.failed ? '失败' : '',
     `耗时 ${elapsed || '—s'}`,
     `首字 ${firstToken || '—s'}`,
   ].filter(Boolean);

@@ -32,6 +32,7 @@ export function applyWatchEvent(state, type, data) {
   if (type === 'concurrency') return { ...current, concurrency: data };
   if (type === 'context') return applyContext(current, data);
   if (type === 'models') return { ...current, models: data };
+  if (type === 'quotas') return { ...current, quotas: data };
   if (type === 'status') return { ...current, status: data };
   if (type === 'fx') return { ...current, fx: data };
   if (type === 'usage') return applyUsage(current, data);
@@ -46,6 +47,7 @@ function emptyState() {
     concurrency: { requests: 0, waiting: 0, tools: 0 },
     usage: { summaries: {}, requests: { rows: [], deleted: [], gap: false, live: false } },
     models: [],
+    quotas: null,
     status: {},
     fx: null,
     contextByRoute: {},

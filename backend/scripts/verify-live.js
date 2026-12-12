@@ -85,7 +85,11 @@ try {
       snapshot?.status?.concurrency === 'ok' &&
       snapshot?.status?.routes === 'ok' &&
       snapshot?.status?.models === 'ok' &&
-      snapshot?.status?.summaries === 'ok'
+      snapshot?.status?.summaries === 'ok' &&
+      snapshot?.status?.quotas === 'ok' &&
+      snapshot?.usage?.summaries['7d'] &&
+      snapshot?.usage?.summaries['30d'] &&
+      snapshot?.usage?.summaries.all
     ) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -93,7 +97,7 @@ try {
     fail('snapshot not ready: ' + JSON.stringify(snapshot?.status || {}));
   }
 
-  const paths = ['/api/snapshot', '/api/routes', '/api/context', '/api/concurrency', '/api/models', '/api/usage', '/api/usage/requests'];
+  const paths = ['/api/snapshot', '/api/routes', '/api/context', '/api/concurrency', '/api/models', '/api/quotas', '/api/usage', '/api/usage/requests'];
   const texts = [];
   for (const path of paths) {
     const result = await readJson(app.url + path, { headers });
@@ -123,6 +127,7 @@ try {
   const directConcurrency = await readJson(magpieUrl + '/v1/magpie/concurrency');
   const directTrace = await readJson(magpieUrl + '/v1/magpie/trace');
   const directFeed = await readJson(magpieUrl + '/v1/magpie/usage/requests?cursor=now');
+  const directQuotas = await readJson(magpieUrl + '/v1/magpie/quotas');
   for (const [name, result] of [
     ['models', directModels],
     ['usage', directToday],
@@ -130,11 +135,13 @@ try {
     ['concurrency', directConcurrency],
     ['trace', directTrace],
     ['feed', directFeed],
+    ['quotas', directQuotas],
   ]) {
     if (result.status !== 200) fail('magpie ' + name + ' ' + result.status);
   }
 
   const watch = JSON.parse(texts[0]);
+  if (!watch.quotas) fail('missing quotas');
   if (watch.usage.summaries.today.calls !== directToday.body.calls) fail('today calls mismatch');
   if (watch.usage.summaries.today.input !== directToday.body.input) fail('today input mismatch');
   if (watch.usage.summaries.today.output !== directToday.body.output) fail('today output mismatch');

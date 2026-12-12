@@ -33,6 +33,7 @@
 | 在途路由 | `GET /v1/magpie/route-events/snapshot`，再 SSE `GET /v1/magpie/route-events?after=<cursor>` | 长连接。断线、`409` 或 `event: reset` 时重新快照 |
 | 并发计数 | `GET /v1/magpie/concurrency` | 约 1 秒 |
 | 进行中的上下文 | `GET /v1/magpie/trace` | 约 1 秒。只留 token、窗口和比例 |
+| 账号额度 | `GET /v1/magpie/quotas` | 约 60 秒。只留 Grok、Trae CN 和 Copilot |
 | 新完成的请求 | `GET /v1/magpie/usage/requests?cursor=now`，之后用返回的 `next_cursor` | 约 2 秒 |
 | 今天 / 7 天 / 30 天 | `GET /v1/magpie/usage/requests?period=`（账本合计与 series，含其他电脑同步来的调用） | 约 15 秒 |
 | 全部用量 | 同上，`period=all` | 约 60 秒 |
@@ -62,6 +63,7 @@
 | GET | `/api/context` | 进行中的上下文占用 |
 | GET | `/api/concurrency` | 并发计数 |
 | GET | `/api/models` | `{ "models": [ ... ] }` |
+| GET | `/api/quotas` | Grok、Trae CN、Copilot 的额度摘要 |
 | GET | `/api/usage` | 今天、`7d`、`30d`、`all` 汇总 |
 | GET | `/api/usage/requests` | 最近最多 200 条新完成请求 |
 
@@ -82,6 +84,22 @@
 ```json
 {"kind":"system","tokens":6706}
 ```
+
+额度项的形状：
+
+```json
+{
+  "updated": "2026-12-11T16:30:28.954Z",
+  "grok": { "remaining": 67, "used": 33, "pace": 16.2, "resetsAt": "2026-12-17T12:20:13.076Z" },
+  "trae": {
+    "total": { "available": 2388.15, "used": 3711.85, "limit": 6100 },
+    "rows": [{ "name": "初霜二八", "available": 1419.78, "used": 1980.22, "limit": 3400 }]
+  },
+  "copilot": { "available": 5156.7, "used": 843.3, "limit": 6000, "resetsAt": "2027-01-01T00:00:00.000Z" }
+}
+```
+
+`grok.pace` 与 Magpie 的 `QuotaWindow.Pace` 同口径：已用百分比减去窗口时间已经走过的百分比，正数表示花得比平均快。Trae CN 的 `available` / `used` 是积分，分母用 `limit`；Copilot 的 `available` / `used` 是 Premium 请求数，分母用 `limit`。Trae CN 的账号名来自显示名，邮箱和错误原文不外传。没有数据时对应字段是 `null`。
 
 并发只含三个数字：`requests`、`waiting`、`tools`。
 
