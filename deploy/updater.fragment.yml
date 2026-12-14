@@ -1,0 +1,53 @@
+# 可选：每天自动拉取 Magpie 最新镜像并重建整个项目。
+#
+# 极空间面板的「构建」会对全部服务 pull，本地导入的 magpie-watch 和
+# magpie-dashboard-web 没有 registry，必然报 pull access denied。
+# 这个容器绕开面板，只 pull magpie，并在镜像变化时重建两个伴生容器。
+#
+# 使用前必须改两处：
+#   1. compose 目录的挂载路径，宿主机和容器里要完全一样（下面用 /vol1/docker/magpie 举例）。
+#   2. 如果 compose 文件和 .env 放在别的目录，把那里的路径也按同样方式挂进来。
+#   3. 把 run.sh 的内容直接贴进 entrypoint，或者把 run.sh 放到 NAS 上并挂载。
+#
+# 项目名、工作目录和 compose 文件默认从 magpie 容器的 compose 标签读取。
+# 面板起的容器如果没写这些标签，就在环境变量里填 COMPOSE_PROJECT / COMPOSE_FILES。
+#
+# docker.sock 等于宿主机 root 权限，只在自己信任的 NAS 上使用。
+
+services:
+  magpie-updater:
+    image: docker:cli
+    container_name: magpie-updater
+    restart: unless-stopped
+    depends_on:
+      - magpie
+    environment:
+      # POSIX 写法，不需要容器里有 tzdata。UTC-8 就是北京时间。
+      TZ: UTC-8
+      HOME: /tmp
+      UPDATE_AT: ${UPDATE_AT:-04:30}
+      UPDATE_ON_START: ${UPDATE_ON_START:-false}
+      MAGPIE_SERVICE: magpie
+      MAGPIE_CONTAINER: magpie
+      WATCH_SERVICES: magpie-watch magpie-dashboard-web
+      # 容器里的 compose 会继承这些变量，即使面板不是用 .env 注入的也能替换 ${WATCH_TOKEN}。
+      WATCH_TOKEN: ${WATCH_TOKEN}
+      WATCH_ALLOW_ORIGIN: ${WATCH_ALLOW_ORIGIN:-*}
+      # 面板起的容器如果没有 compose 标签，取消下面两行的注释并填实际值。
+      # COMPOSE_PROJECT: magpie
+      # COMPOSE_FILES: /vol1/docker/magpie/docker-compose.yml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 改成 Magpie compose 文件所在的宿主机目录，容器内路径必须相同。
+      - /vol1/docker/magpie:/vol1/docker/magpie:ro
+      # 改成仓库里 deploy/updater/run.sh 的宿主机路径。
+      - /vol1/docker/magpie-dashboard/updater/run.sh:/usr/local/bin/run.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/run.sh"]
+    # 想手动跑一次：docker exec magpie-updater /usr/local/bin/run.sh once
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

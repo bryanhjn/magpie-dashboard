@@ -53,6 +53,11 @@ const CARD_OPTICS = {
   rim: 1.2,
 };
 
+// 周期 tab 条铺满卡片内容宽度、四个按钮等分：左右间距就永远等于卡片的左右内边距（16px），
+// 和上间距一致，也不会因为 1px 舍入把「全部」挤到第二行。
+// 卡片 13rem 时每个 tab 约 38.5px，文字最宽的「30天」25.3px，`px-1.5` 刚好放得下。
+const PERIOD_TAB = 'relative inline-flex h-6 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-full px-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF]';
+
 // 卡内滚动时表头固定在顶部，用实色盖住下面滚过的行。
 // 行距用单元格内边距做（见下方 td 的 `py-1`），不用 `border-spacing`：后者会把表头
 // 推到表格顶端下方 4px，吸顶到 `top-0` 时会突然上移 4px。
@@ -76,7 +81,6 @@ export function App() {
   const { baseUrl, token, sameOrigin } = pickTarget(window.WATCH_CONFIG || {});
   const [state, setState] = useState(null);
   const [link, setLink] = useState(sameOrigin || (baseUrl && token) ? 'connecting' : 'missing');
-  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!sameOrigin && (!baseUrl || !token)) return undefined;
@@ -87,7 +91,6 @@ export function App() {
         controller = new AbortController();
         try {
           setLink('connecting');
-          setError('');
           const response = await fetch(baseUrl + '/api/events', {
             headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             signal: controller.signal,
@@ -109,7 +112,6 @@ export function App() {
         } catch (caught) {
           if (stopped || caught.name === 'AbortError') return;
           setLink('error');
-          setError(caught.message || '连接失败');
         }
         if (stopped) return;
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -136,6 +138,7 @@ export function App() {
   const fxRate = state?.fx?.cny_per_usd;
   const recent = (state?.usage?.requests?.rows || []).slice(0, 30);
   const problems = problemList(state?.status, link);
+  const net = netState(link, problems);
   const lastRoute = (state?.routes?.recent || [])[0] || null;
   // 只显示一张卡：优先最新的实时请求，没有在途请求时保留最近一条已完成。
   const activeRoute = routes[0] || lastRoute;
@@ -143,16 +146,13 @@ export function App() {
 
   return (
     <div className="app-shell relative min-h-screen text-neutral-900 dark:text-white min-[900px]:h-dvh min-[900px]:min-h-0 min-[900px]:overflow-hidden">
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-3 p-3 min-[900px]:h-full min-[900px]:min-h-0">
-        {problems.length > 0 && (
-          <p className="rounded-2xl bg-amber-100 px-4 py-3 text-sm text-amber-950 dark:bg-black/35 dark:text-amber-100">
-            {problems.join(' · ')}
-            {error ? ` ${error}` : ''}
-          </p>
-        )}
-
-        <div className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]">
-          <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_14.1rem]" aria-label="在途路由">
+      {/* 不设最大宽度：最外圈留白是 `p-1.5`（6px），为卡片之间 `gap-3`（12px）的一半。
+          之前 `max-w-6xl` 在 1920 宽下两侧各留 384px，和卡片间距对不上。 */}
+      <main className="relative z-10 flex w-full flex-col gap-3 p-1.5 min-[900px]:h-full min-[900px]:min-h-0">
+        {/* 右栏 13rem（208px）：卡内宽 176px，周期 tab 条正好 175.8px，
+            左右各留 16px，和卡片的 `pt-4` 上间距一致。额度卡共用这一列，宽度自动相同。 */}
+        <div className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_13rem]">
+          <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_13rem]" aria-label="在途路由">
             <div className="flex min-w-0 flex-col gap-3">
               {activeRoute ? (
                 <RouteCard
@@ -160,10 +160,14 @@ export function App() {
                   context={liveCount > 0 ? context.get(activeRoute.id) : null}
                   done={liveCount === 0}
                   liveCount={liveCount}
+                  net={net}
                 />
               ) : (
-                <GlassCard blur={1} optics={CARD_OPTICS} className="flex-1 rounded-[28px] p-5">
-                  <p className="text-lg">现在没有在途请求</p>
+                <GlassCard blur={1} optics={CARD_OPTICS} className="flex flex-1 flex-col rounded-[28px] p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-lg">现在没有在途请求</p>
+                    {net && <StatusBadge net={net} />}
+                  </div>
                 </GlassCard>
               )}
             </div>
@@ -175,8 +179,8 @@ export function App() {
               <PeriodTabs value={period} onChange={setPeriod} />
             </div>
             <div className="mt-2 flex items-end justify-between gap-2">
-              <p className="min-w-0 text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><RollingTokenText value={summary.total} /></p>
-              <span className="shrink-0 translate-y-[4px] text-lg whitespace-nowrap tabular-nums text-neutral-500 dark:text-white/70">
+              <p className="min-w-0 shrink text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums"><RollingTokenText value={summary.total} /></p>
+              <span className="shrink-0 translate-y-[2px] text-lg whitespace-nowrap tabular-nums text-neutral-500 dark:text-white/70">
                 <RollingText text={formatCost(summary.cost, fxRate)} />
               </span>
             </div>
@@ -486,7 +490,7 @@ function formatQuotaNumber(value) {
 // 「×」在同字号下墨迹比中文低约 1.5px，单独上移。
 const BADGE_LIFT = { '×': -1 };
 
-function RouteCard({ route, context, done = false, liveCount = 0 }) {
+function RouteCard({ route, context, done = false, liveCount = 0, net = null }) {
   const shown = context || route.context || null;
   const ratio = typeof shown?.ratio === 'number' ? shown.ratio : null;
   const width = ratio === null ? 0 : Math.max(0, Math.min(ratio, 1)) * 100;
@@ -519,12 +523,21 @@ function RouteCard({ route, context, done = false, liveCount = 0 }) {
             </span>
           </p>
         </div>
-        {done ? (
+        {net ? (
+          <StatusBadge net={net} />
+        ) : done ? (
           <GlassBadge still className="h-[25px]! w-14! shrink-0 bg-neutral-600!" speed={0}>
             {formatClock(route.time)}
           </GlassBadge>
         ) : (
-          <GlassBadge className="w-14! shrink-0 bg-emerald-500!" dotColor="#ffffff" speed={0.22} hoverBoost={false} charLift={BADGE_LIFT}>
+          // 「实时 ×N」比「实时」长，固定 56px 会切掉后半段。单条时保持 56px，多条时按内容加宽。
+          <GlassBadge
+            className={`${liveCount > 1 ? 'w-[76px]!' : 'w-14!'} shrink-0 bg-emerald-500!`}
+            dotColor="#ffffff"
+            speed={0.22}
+            hoverBoost={false}
+            charLift={BADGE_LIFT}
+          >
             {liveCount > 1 ? `实时 ×${liveCount}` : '实时'}
           </GlassBadge>
         )}
@@ -555,6 +568,25 @@ function RouteCard({ route, context, done = false, liveCount = 0 }) {
         <PromptParts parts={shown?.parts} />
       </div>
     </GlassCard>
+  );
+}
+
+// 网络状态复用路由卡右上角的槽位：正常时不显示，只有正在连接、断线、配置缺失或上游异常时出现。
+// 宽度固定为状态徽标的两倍，文案压到 2–4 个字，避免把标题挤走。
+const NET_TONE = {
+  warn: 'bg-amber-500!',
+  bad: 'bg-red-500!',
+};
+
+function StatusBadge({ net }) {
+  return (
+    <GlassBadge
+      still
+      className={`h-[25px]! w-28! shrink-0 ${NET_TONE[net.tone]}`}
+      speed={0}
+    >
+      {net.label}
+    </GlassBadge>
   );
 }
 
@@ -724,7 +756,7 @@ function PeriodTabs({ value, onChange }) {
       data-glass-host=""
       role="tablist"
       aria-label="用量周期"
-      className="relative isolate inline-flex max-w-full flex-wrap items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
+      className="relative isolate flex w-full items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
     >
       <GlassLens value={value} />
       {PERIODS.map(([id, label]) => {
@@ -736,7 +768,7 @@ function PeriodTabs({ value, onChange }) {
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(id)}
-            className={`relative inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] ${
+            className={`${PERIOD_TAB} ${
               selected
                 ? 'text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
                 : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
@@ -878,7 +910,8 @@ function formatTokens(value) {
 }
 
 // 「万」「亿」缩到数字的 0.9 倍：中文字形占满 em 框，同字号会显得比数字还大。
-// span 保持默认基线对齐，不用 vertical-align 下移，否则会像下标一样掉下去。
+// 保持默认基线对齐即可。中文字的墨迹底边本来就比数字低一点（「万」的钩在基线下方），
+// 按底边对齐会把它整体抬高；按墨迹重心对齐时，默认基线正好，不要再加负的 top。
 function TokenText({ value, unitClassName = 'font-medium' }) {
   const text = formatTokens(value);
   const unit = text.endsWith('亿') ? '亿' : text.endsWith('万') ? '万' : '';
@@ -969,7 +1002,9 @@ function RollingDigit({ digit, reduced, animateOnMount = false }) {
   );
 }
 
-// 从右往左编号：位数变化时，右侧已有数字不会重新挂载，滚动更连贯。
+// 按「位」编号：整数部分从右往左（个位永远是 `i1`），小数部分从左往右（十分位是 `d0`）。
+// 不能简单按「从右往左第几个字符」编号：`163` 与 `11.4` 的字符数不同，小数点会让对齐整体错位，
+// 结果是该滚的位被当成同一个实例复用、跳过动画，而不该滚的位反而重新挂载。
 function RollingText({ text }) {
   const reduced = usePrefersReducedMotion();
   // 首次渲染整组不动画；之后位数变化新增的数字从上方滚入。
@@ -977,16 +1012,20 @@ function RollingText({ text }) {
   useEffect(() => {
     seen.current = true;
   }, []);
-  const chars = [...text];
+  const [integer, fraction = null] = text.includes('.') ? text.split('.') : [text, null];
+  const cells = [...integer].map((char, index) => ({ key: `i${integer.length - index}`, char }));
+  if (fraction !== null) {
+    cells.push({ key: 'dot', char: '.' });
+    [...fraction].forEach((char, index) => cells.push({ key: `d${index}`, char }));
+  }
   return (
     <span className="inline-flex items-baseline tabular-nums">
       <span className="sr-only">{text}</span>
-      {chars.map((char, index) => {
-        const key = chars.length - index;
-        return /\d/.test(char)
+      {cells.map(({ key, char }) =>
+        /\d/.test(char)
           ? <RollingDigit key={key} digit={Number(char)} reduced={reduced} animateOnMount={seen.current} />
-          : <span key={key} aria-hidden="true">{char}</span>;
-      })}
+          : <span key={key} aria-hidden="true">{char}</span>,
+      )}
     </span>
   );
 }
@@ -1033,10 +1072,17 @@ function formatContext(value) {
 
 function formatCost(value, rate) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
-    return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD' }).format(value);
-  }
-  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(value * rate);
+  const converted = typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
+  const amount = converted ? value * rate : value;
+  // 金额随位数收减小数：百位 1 位、千位及以上 0 位；百位以下仍保留 2 位，避免小额被抹平。
+  const abs = Math.abs(amount);
+  const digits = abs >= 1000 ? 0 : abs >= 100 ? 1 : 2;
+  return new Intl.NumberFormat('zh-CN', {
+    style: 'currency',
+    currency: converted ? 'CNY' : 'USD',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(amount);
 }
 
 function formatMs(value) {
@@ -1073,10 +1119,22 @@ function formatClock(value) {
   }).format(date);
 }
 
+// 只把「需要用户注意」的状态转成徽标文案。`starting` 是启动阶段的正常状态，
+// 断线重试、鉴权失败、用量缺口这类才值得占用卡片右上角。
+function netState(link, problems) {
+  if (link === 'missing') return { tone: 'bad', label: '缺配置' };
+  if (link === 'connecting') return { tone: 'warn', label: '连接中' };
+  if (link !== 'open') return { tone: 'bad', label: '已断线' };
+  const gap = problems.some((item) => item.includes('缺口'));
+  if (gap) return { tone: 'warn', label: '用量缺口' };
+  if (problems.length > 0) return { tone: 'bad', label: '数据异常' };
+  return null;
+}
+
 function problemList(status, link) {
   const items = [];
-  if (link === 'missing') items.push('在 frontend/public/config.js 填写生产环境地址和令牌');
-  else if (link !== 'open') items.push(link === 'connecting' ? '正在连接' : '连接中断，正在重试');
+  if (link === 'missing') items.push('缺少配置');
+  else if (link !== 'open') items.push(link === 'connecting' ? '正在连接' : '连接中断');
   if (!status) return items;
   for (const [key, value] of Object.entries(status)) {
     if (key === 'fx') continue;

@@ -157,6 +157,56 @@ docker compose up -d
 docker compose up -d --force-recreate magpie-watch magpie-dashboard-web
 ```
 
+两个片段都写了 `pull_policy: never`，compose 不会去 registry 拉它们。如果面板的「更新镜像」先对全部服务执行 `pull`，或者日志里出现 `pull access denied for magpie-watch`，就跳过面板，直接用上面的命令：
+
+```bash
+docker compose pull magpie
+docker compose up -d magpie
+docker compose up -d --force-recreate magpie-watch magpie-dashboard-web
+```
+
+只拉取 Magpie 自己的镜像，两个本地镜像只从已导入的 tar 里取。
+
+### 在极空间面板更新 Magpie（不开 SSH）
+
+较新的 compose 认 `pull_policy: never`，面板的「构建」只会拉取 `magpie`，两个本地镜像直接用已导入的。
+
+部分极空间面板用的是旧版 compose，会忽略这个字段，日志里仍能看到 `magpie-watch Pulling` 和 `pull access denied`。这时看日志顺序：`magpie Pulled` 出现在报错之前，说明新镜像已经拉下来了，接着点「启动」即可，`up` 不会再去拉取，会用新镜像重建三个容器。
+
+如果「启动」也不行，才退回手动流程：
+
+1. 把两段伴生服务临时删掉或整段注释。
+2. 点「构建」，只更新 `magpie`。
+3. 把两段服务贴回去，点「启动」。
+
+### 每天自动更新（可选）
+
+`deploy/updater.fragment.yml` 提供一个 `magpie-updater` 容器，绕开面板，每天拉取一次 Magpie，镜像有变化时把三个容器一起重建。
+
+它把 `/var/run/docker.sock` 挂进容器，再执行 `docker compose pull magpie` 和 `docker compose up -d`。项目名、工作目录和 compose 文件从 `magpie` 容器的 compose 标签里读，不需要在容器里重新写一份配置。
+
+启用前改三处：
+
+1. `deploy/updater.fragment.yml` 里 `magpie` compose 目录的宿主机路径，容器内必须用同一个路径挂载。
+2. `run.sh` 的挂载路径，指向仓库里的 `deploy/updater/run.sh`。
+3. 需要的话改 `UPDATE_AT`（默认 `04:30`，容器用 `TZ=UTC-8` 表示北京时间）。
+
+如果 `magpie` 容器上没有 compose 标签（面板创建的项目有时没有），把片段里的 `COMPOSE_PROJECT` 和 `COMPOSE_FILES` 取消注释，填面板显示的项目名和 compose 文件在宿主机上的绝对路径。配置不对时容器不会反复重启，而是停在运行状态，把原因写在日志里。
+
+```bash
+docker compose logs -f magpie-updater
+```
+
+日志里能看到每次 pull、是否重建、以及失败原因。`UPDATE_ON_START=true` 会在容器启动时先跑一次。
+
+不用等定时，也可以从面板的容器终端里手动触发一次：
+
+```bash
+docker exec magpie-updater /usr/local/bin/run.sh once
+```
+
+代价是这个容器等同于宿主机 root：能读 `docker.sock` 就能操作所有容器。只在自己完全信任的 NAS 上开，不要把它暴露到网络。`docker:cli` 镜像本身需要先 `docker pull docker:cli`，所以 NAS 要能访问 Docker Hub。
+
 ### 5. 验证
 
 ```bash

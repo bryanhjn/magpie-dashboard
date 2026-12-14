@@ -17,6 +17,9 @@
 services:
   magpie-watch:
     image: magpie-watch:local
+    # 这个镜像只在本机 docker load 导入，没有推到任何 registry。
+    # 不加这一行，极空间面板的「拉取镜像」会去 Docker Hub 找 magpie-watch 并报 pull access denied。
+    pull_policy: never
     network_mode: "service:magpie"
     depends_on:
       - magpie

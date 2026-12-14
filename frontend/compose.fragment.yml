@@ -12,6 +12,8 @@
 services:
   magpie-dashboard-web:
     image: magpie-dashboard-web:local
+    # 同 magpie-watch：本地导入的镜像，不要让 compose 去 registry 拉。
+    pull_policy: never
     container_name: magpie-dashboard-web
     network_mode: "service:magpie"
     restart: unless-stopped
