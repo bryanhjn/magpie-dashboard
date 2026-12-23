@@ -149,11 +149,11 @@ export function App() {
       {/* 不设最大宽度：最外圈留白是 `p-1.5`（6px），为卡片之间 `gap-3`（12px）的一半。
           之前 `max-w-6xl` 在 1920 宽下两侧各留 384px，和卡片间距对不上。 */}
       <main className="relative z-10 flex w-full flex-col gap-3 p-1.5 min-[900px]:h-full min-[900px]:min-h-0">
-        {/* 右栏 13rem（208px）：卡内宽 176px，周期 tab 条正好 175.8px，
-            左右各留 16px，和卡片的 `pt-4` 上间距一致。额度卡共用这一列，宽度自动相同。 */}
-        <div className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_13rem]">
-          <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_13rem]" aria-label="在途路由">
-            <div className="flex min-w-0 flex-col gap-3">
+        {/* 第一行固定 250px：这是实时请求带数据（上下文 + 提示词构成）时路由卡的自然高度，
+            空状态或数据未到齐时也不缩，避免整行跳动。右栏 13rem（208px）沿用同一列宽。 */}
+        <div className="grid grid-cols-1 gap-3 min-[900px]:h-[250px] min-[900px]:grid-rows-[minmax(0,1fr)] min-[900px]:grid-cols-[minmax(0,1fr)_13rem]">
+          <section className="grid grid-cols-1 gap-3 min-[900px]:h-full min-[900px]:min-h-0 min-[900px]:grid-rows-[minmax(0,1fr)] min-[900px]:grid-cols-[minmax(0,1fr)_13rem]" aria-label="在途路由">
+            <div className="flex min-w-0 flex-col gap-3 min-[900px]:h-full min-[900px]:min-h-0">
               {activeRoute ? (
                 <RouteCard
                   route={activeRoute}
@@ -506,66 +506,70 @@ function RouteCard({ route, context, done = false, liveCount = 0, net = null }) 
     <GlassCard
       blur={1}
       optics={CARD_OPTICS}
-      className="flex-1 rounded-[28px] p-4"
+      className="flex-1 rounded-[28px] p-4 min-[900px]:flex min-[900px]:min-h-0 min-[900px]:flex-col"
       role="group"
       aria-label={route.account || route.model || route.id}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="-mt-[5px] text-2xl font-semibold tracking-tight">{formatModel(route.model)}</p>
+      {/* 900px 及以上卡片高度固定为 250px；提示词有第 7 类（上游缓存）或换行时在卡片内滚动，避免撑高第一行。
+          滚动层放在内容区里，不要把 overflow-hidden 加在 GlassCard 上：玻璃 canvas 会外扩到卡片之外。 */}
+      <div className="scroll-hidden min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="-mt-[5px] text-2xl font-semibold tracking-tight">{formatModel(route.model)}</p>
+            </div>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-neutral-600 dark:text-white/75">
+              <span>{route.account || '还没落到账号'}</span>
+              <span aria-hidden className="text-neutral-400 dark:text-white/35">·</span>
+              <span className="text-neutral-500 dark:text-white/55">
+                {[formatModel(route.provider), formatModel(route.agent)].filter((item) => item !== '—').join(' · ') || '—'}
+              </span>
+            </p>
           </div>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-neutral-600 dark:text-white/75">
-            <span>{route.account || '还没落到账号'}</span>
-            <span aria-hidden className="text-neutral-400 dark:text-white/35">·</span>
-            <span className="text-neutral-500 dark:text-white/55">
-              {[formatModel(route.provider), formatModel(route.agent)].filter((item) => item !== '—').join(' · ') || '—'}
-            </span>
+          {net ? (
+            <StatusBadge net={net} />
+          ) : done ? (
+            <GlassBadge still className="h-[25px]! w-14! shrink-0 bg-neutral-600!" speed={0}>
+              {formatClock(route.time)}
+            </GlassBadge>
+          ) : (
+            // 「实时 ×N」比「实时」长，固定 56px 会切掉后半段。单条时保持 56px，多条时按内容加宽。
+            <GlassBadge
+              className={`${liveCount > 1 ? 'w-[76px]!' : 'w-14!'} shrink-0 bg-emerald-500!`}
+              dotColor="#ffffff"
+              speed={0.22}
+              hoverBoost={false}
+              charLift={BADGE_LIFT}
+            >
+              {liveCount > 1 ? `实时 ×${liveCount}` : '实时'}
+            </GlassBadge>
+          )}
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <Phase phase={route.phase} routeId={route.id} replay={!done} />
+          <p className="ml-auto min-w-0 text-right text-sm leading-5 text-neutral-600 dark:text-white/65">
+            {meta.map((item, index) => (
+              <span key={item} className="inline-block whitespace-nowrap">
+                {index > 0 ? <span aria-hidden className="mx-1 text-neutral-400 dark:text-white/35">·</span> : null}
+                {item}
+              </span>
+            ))}
           </p>
         </div>
-        {net ? (
-          <StatusBadge net={net} />
-        ) : done ? (
-          <GlassBadge still className="h-[25px]! w-14! shrink-0 bg-neutral-600!" speed={0}>
-            {formatClock(route.time)}
-          </GlassBadge>
-        ) : (
-          // 「实时 ×N」比「实时」长，固定 56px 会切掉后半段。单条时保持 56px，多条时按内容加宽。
-          <GlassBadge
-            className={`${liveCount > 1 ? 'w-[76px]!' : 'w-14!'} shrink-0 bg-emerald-500!`}
-            dotColor="#ffffff"
-            speed={0.22}
-            hoverBoost={false}
-            charLift={BADGE_LIFT}
-          >
-            {liveCount > 1 ? `实时 ×${liveCount}` : '实时'}
-          </GlassBadge>
-        )}
-      </div>
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <Phase phase={route.phase} routeId={route.id} replay={!done} />
-        <p className="ml-auto min-w-0 text-right text-sm leading-5 text-neutral-600 dark:text-white/65">
-          {meta.map((item, index) => (
-            <span key={item} className="inline-block whitespace-nowrap">
-              {index > 0 ? <span aria-hidden className="mx-1 text-neutral-400 dark:text-white/35">·</span> : null}
-              {item}
+        <div className="mt-3">
+          <div className="mb-1 flex justify-between text-sm text-neutral-600 dark:text-white/70">
+            <span>上下文窗口</span>
+            <span className="tabular-nums">
+              {shown
+                ? `${formatContext(shown.tokens)} / ${formatContext(shown.window)}${percent ? ` · ${percent}` : ''}`
+                : '—'}
             </span>
-          ))}
-        </p>
-      </div>
-      <div className="mt-3">
-        <div className="mb-1 flex justify-between text-sm text-neutral-600 dark:text-white/70">
-          <span>上下文窗口</span>
-          <span className="tabular-nums">
-            {shown
-              ? `${formatContext(shown.tokens)} / ${formatContext(shown.window)}${percent ? ` · ${percent}` : ''}`
-              : '—'}
-          </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+            <div className="h-full rounded-full bg-neutral-900 dark:bg-white" style={{ width: `${width}%` }} />
+          </div>
+          <PromptParts parts={shown?.parts} />
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
-          <div className="h-full rounded-full bg-neutral-900 dark:bg-white" style={{ width: `${width}%` }} />
-        </div>
-        <PromptParts parts={shown?.parts} />
       </div>
     </GlassCard>
   );
@@ -910,8 +914,7 @@ function formatTokens(value) {
 }
 
 // 「万」「亿」缩到数字的 0.9 倍：中文字形占满 em 框，同字号会显得比数字还大。
-// 保持默认基线对齐即可。中文字的墨迹底边本来就比数字低一点（「万」的钩在基线下方），
-// 按底边对齐会把它整体抬高；按墨迹重心对齐时，默认基线正好，不要再加负的 top。
+// 不做任何上下偏移，跟数字共用同一行、按自然基线对齐。
 function TokenText({ value, unitClassName = 'font-medium' }) {
   const text = formatTokens(value);
   const unit = text.endsWith('亿') ? '亿' : text.endsWith('万') ? '万' : '';
