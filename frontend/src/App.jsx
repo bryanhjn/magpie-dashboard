@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { GlassBadge } from '@/components/liquid-glass/glass-badge';
 import { GlassCard } from '@/components/liquid-glass/glass-card';
 import { GlassLens } from '@/components/liquid-glass/glass-lens';
@@ -272,10 +272,14 @@ function Stat({ label, value, text }) {
   );
 }
 
-// 路由卡右侧的账号额度：Grok / Trae CN / Copilot 三组五行，组间细线分隔。
+// Trae CN 暂时隐藏：组件、后端 trae 字段都保留，以后改回 true 即可恢复，与 OpenCode Go 二选一。
+const SHOW_TRAE = false;
+
+// 路由卡右侧的账号额度：Grok / OpenCode Go / Copilot，组间细线分隔。
 function QuotaCard({ quotas }) {
   const grok = quotas?.grok || null;
   const trae = quotas?.trae || null;
+  const opencodeGo = quotas?.opencodeGo || null;
   const copilot = quotas?.copilot || null;
   // 固定两行：两个 Trae CN 账号，缺一个也用占位行补齐，卡片高度不跳。
   const accounts = [0, 1].map((index) => trae?.rows?.[index] || null);
@@ -290,7 +294,11 @@ function QuotaCard({ quotas }) {
       <div className="flex flex-1 flex-col justify-between gap-0">
         <QuotaGrok grok={grok} />
         <div className="-mx-1 h-[1.5px] bg-black/[0.14] dark:bg-white/[0.18]" aria-hidden="true" />
-        <QuotaTrae trae={trae} accounts={accounts} />
+        {SHOW_TRAE ? (
+          <QuotaTrae trae={trae} accounts={accounts} />
+        ) : (
+          <QuotaOpenCodeGo opencodeGo={opencodeGo} />
+        )}
         <div className="-mx-1 h-[1.5px] bg-black/[0.14] dark:bg-white/[0.18]" aria-hidden="true" />
         <QuotaCopilot copilot={copilot} />
       </div>
@@ -298,7 +306,7 @@ function QuotaCard({ quotas }) {
   );
 }
 
-// 供应商图标来自 Magpie 的 gui/assets/icons（lobehub/icons）。Grok、Trae 是单色，
+// 供应商图标来自 Magpie 的 gui/assets/icons（lobehub/icons）。Grok、Trae、OpenCode 是单色，
 // 用 currentColor 跟随主题；Copilot 是彩色渐变，原样保留。
 function ProviderIcon({ provider }) {
   const className = 'size-3.5 shrink-0';
@@ -313,6 +321,13 @@ function ProviderIcon({ provider }) {
     return (
       <svg className={className} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
         <path d="M24 20.541H3.428v-3.426H0V3.4h24V20.54zM3.428 17.115h17.144V6.827H3.428v10.288zm8.573-5.196l-2.425 2.424-2.424-2.424 2.424-2.424 2.425 2.424zm6.857-.001l-2.424 2.423-2.425-2.423 2.425-2.425 2.424 2.425z" />
+      </svg>
+    );
+  }
+  if (provider === 'opencode') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+        <path d="M16 6H8v12h8V6zm4 16H4V2h16v20z" />
       </svg>
     );
   }
@@ -356,7 +371,7 @@ function QuotaGrok({ grok }) {
   return (
     <div>
       <QuotaGroupHeader provider="grok" name="Grok" tag="周额度" />
-      <QuotaMeter percent={remaining} paceAt={grok?.paceAt} />
+      <QuotaMeter percent={remaining} paceAt={grok?.paceAt} className="mt-1.5" />
       <div className="mt-0.5 flex items-center justify-between gap-2">
         <span className="text-[13px] leading-none font-semibold tabular-nums text-neutral-900 dark:text-white">
           {remaining === null ? '—' : formatQuotaPercent(remaining)}
@@ -381,6 +396,51 @@ function QuotaTrae({ trae, accounts }) {
   );
 }
 
+// OpenCode Go 是套餐限额：5 小时、7 天、月度三个窗口。与 Grok 一样显示剩余可用值：
+// 进度条填充剩余比例，竖线是「按平均速度到现在应剩多少」的位置；百分比取剩余值，四舍五入为整数。
+const GO_WINDOWS = [
+  ['5h', '5h'],
+  ['7d', '7天'],
+  ['month', '月度'],
+];
+
+function QuotaOpenCodeGo({ opencodeGo }) {
+  const rows = GO_WINDOWS.map(([key, label]) => {
+    const row = opencodeGo?.rows?.find((item) => item.key === key) || null;
+    const raw = typeof row?.remaining === 'number' && Number.isFinite(row.remaining)
+      ? row.remaining
+      : typeof row?.used === 'number' && Number.isFinite(row.used) ? 100 - row.used : null;
+    const remaining = raw === null ? null : Math.max(0, Math.min(100, raw));
+    // 后端 paceAt 就是平均线在剩余条上的位置（100 - 已过时间占比），直接传给余额条。
+    const paceAt = typeof row?.paceAt === 'number' && Number.isFinite(row.paceAt) ? row.paceAt : null;
+    return { key, label, remaining, paceAt };
+  });
+  return (
+    <div>
+      <QuotaGroupHeader provider="opencode" name="OpenCode Go" />
+      {/* 三行共用一个网格：1fr 的进度条列完全等宽，首尾对齐；百分比数字固定在 2ch 宽度内。 */}
+      <div className="mt-1.5 grid grid-cols-[1.75rem_minmax(0,1fr)_2rem] items-center gap-x-1.5 gap-y-1.5">
+        {rows.map(({ key, label, remaining, paceAt }) => (
+          <Fragment key={key}>
+            <span className="text-[11px] leading-none text-neutral-500 dark:text-white/50">{label}</span>
+            <QuotaMeter percent={remaining} paceAt={paceAt} />
+            <span className="flex items-baseline justify-end text-[11px] leading-none font-medium whitespace-nowrap tabular-nums text-neutral-700 dark:text-white/70">
+              {remaining === null ? (
+                <span className="inline-block w-[2ch] text-right">—</span>
+              ) : (
+                <>
+                  <span className="inline-block w-[2ch] text-right">{Math.round(remaining)}</span>
+                  <span className="text-neutral-400 dark:text-white/40">%</span>
+                </>
+              )}
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function QuotaCopilot({ copilot }) {
   const remaining = typeof copilot?.available === 'number' && typeof copilot?.limit === 'number' && copilot.limit > 0
     ? Math.max(0, Math.min(100, (copilot.available / copilot.limit) * 100))
@@ -388,7 +448,7 @@ function QuotaCopilot({ copilot }) {
   return (
     <div>
       <QuotaGroupHeader provider="copilot" name="Copilot" tag="月额度" />
-      <QuotaMeter percent={remaining} paceAt={copilot?.paceAt} />
+      <QuotaMeter percent={remaining} paceAt={copilot?.paceAt} className="mt-1.5" />
       <div className="mt-0.5 flex items-center justify-between gap-2">
         <span className="text-[13px] leading-none font-semibold tabular-nums text-neutral-900 dark:text-white">
           {formatQuotaNumber(copilot?.used)}
@@ -402,10 +462,10 @@ function QuotaCopilot({ copilot }) {
 }
 
 // 余额条：填充表示剩余，竖线是「按平均速度到现在应剩多少」的配速线。
-function QuotaMeter({ percent, paceAt }) {
+function QuotaMeter({ percent, paceAt, className = '' }) {
   const fill = typeof percent === 'number' && Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null;
   const mark = typeof paceAt === 'number' && Number.isFinite(paceAt) ? Math.max(0, Math.min(100, paceAt)) : null;
-  // 填充条和配速线的差就是当前配速：落后于配速线（花得更快）偏橙，领先偏绿，
+  // 填充低于配速线（花得更快、余量不足）偏橙；填充高于配速线（余量充足，进度在配速线右侧）偏绿。
   // 越远叠色越重；正好压在线上时保留原来的白色。
   const gap = fill !== null && mark !== null ? fill - mark : 0;
   const tint = Math.abs(gap) < 0.5 ? null : Math.min(0.8, 0.05 + Math.abs(gap) * 0.035);
@@ -413,7 +473,7 @@ function QuotaMeter({ percent, paceAt }) {
     ? { light: '#b45309', dark: '#fbbf24' }
     : { light: '#047857', dark: '#34d399' };
   return (
-    <div className="relative mt-1.5 h-2.5">
+    <div className={`relative h-2.5 ${className}`}>
       <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
         <div className="relative h-full rounded-full bg-neutral-900/80 dark:bg-white/85" style={{ width: `${fill ?? 0}%` }}>
           {tint !== null && (

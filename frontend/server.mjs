@@ -53,15 +53,37 @@ function proxy(req, res) {
   const headers = { ...req.headers, host: target.host };
   delete headers.cookie;
   if (watchToken) headers.authorization = 'Bearer ' + watchToken;
+  let upstreamResponse = null;
+  const closeUpstream = () => {
+    req.off('aborted', closeUpstream);
+    res.off('close', closeUpstream);
+    request.destroy();
+    upstreamResponse?.destroy();
+  };
   const request = client.request(
     target,
     { method: req.method, headers },
     (response) => {
+      upstreamResponse = response;
+      if (res.destroyed) {
+        closeUpstream();
+        return;
+      }
       res.writeHead(response.statusCode || 502, response.headers);
+      response.on('error', () => {
+        if (!res.destroyed) res.destroy();
+      });
       response.pipe(res);
     },
   );
+  req.once('aborted', closeUpstream);
+  res.once('close', closeUpstream);
+  res.once('finish', () => {
+    req.off('aborted', closeUpstream);
+    res.off('close', closeUpstream);
+  });
   request.on('error', () => {
+    if (res.destroyed) return;
     if (!res.headersSent) send(res, 502, 'text/plain; charset=utf-8', 'upstream unavailable');
     else res.destroy();
   });

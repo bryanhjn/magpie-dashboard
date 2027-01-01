@@ -115,24 +115,30 @@ function streamEvents(req, res, origin, store) {
     'x-accel-buffering': 'no',
     ...corsHeaders(origin),
   });
-  writeSSE(res, 'snapshot', store.snapshot());
-  const unsubscribe = store.subscribe((type, data) => {
-    writeSSE(res, type, data);
-  });
-  const heartbeat = setInterval(() => {
-    writeSSE(res, 'heartbeat', {});
-  }, 15000);
-  heartbeat.unref?.();
   let closed = false;
+  let unsubscribe = null;
+  let heartbeat = null;
   const close = () => {
     if (closed) return;
     closed = true;
-    clearInterval(heartbeat);
-    unsubscribe();
-    if (!res.writableEnded) res.end();
+    if (heartbeat) clearInterval(heartbeat);
+    unsubscribe?.();
+    if (!res.destroyed) res.destroy();
   };
   req.on('close', close);
+  res.on('close', close);
   res.on('error', close);
+  if (!writeSSE(res, 'snapshot', store.snapshot())) {
+    close();
+    return;
+  }
+  heartbeat = setInterval(() => {
+    if (!writeSSE(res, 'heartbeat', {})) close();
+  }, 15000);
+  heartbeat.unref?.();
+  unsubscribe = store.subscribe((type, data) => {
+    if (!writeSSE(res, type, data)) close();
+  });
 }
 
 export function startServer({ config, store }) {

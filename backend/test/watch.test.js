@@ -3,7 +3,7 @@ import http from 'node:http';
 import test from 'node:test';
 import { startApp } from '../src/app.js';
 import { Collector, sleep } from '../src/collect.js';
-import { MagpieError } from '../src/magpie.js';
+import { MagpieClient, MagpieError } from '../src/magpie.js';
 import { publicContext, publicModel, publicQuotas, publicRouteAccount, publicSummary, publicUsageRow, routeId36 } from '../src/redact.js';
 import { Store } from '../src/store.js';
 
@@ -73,7 +73,7 @@ test('route ids use the same base36 as magpie route events', () => {
   assert.equal(routeId36(1796898760388), BigInt(1796898760388).toString(36));
 });
 
-test('quotas keep only Grok, Trae CN and Copilot figures', () => {
+test('quotas keep only Grok, Trae CN, OpenCode Go and Copilot figures', () => {
   const now = Date.parse('2026-12-13T02:00:00Z');
   const resetsAt = '2026-12-18T08:00:00Z';
   const quotas = publicQuotas({
@@ -106,6 +106,18 @@ test('quotas keep only Grok, Trae CN and Copilot figures', () => {
         user: SECRET.email,
         windows: [{ name: '30 days', used: 5, remaining: 95, resetsAt }],
       },
+      {
+        provider: 'opencode-go',
+        name: 'OpenCode Go',
+        user: SECRET.email,
+        error: SECRET.error,
+        pin: 'opencode-go/secret-pin',
+        windows: [
+          { name: '5 hours', used: 0, remaining: 100, spendWhy: 'short' },
+          { name: '7 days', used: 9, remaining: 91, resetsAt: '2026-12-19T02:00:00Z', spendWhy: 'still' },
+          { name: 'Month', used: 51, remaining: 49, resetsAt: '2026-12-16T02:00:00Z', spendWhy: 'still' },
+        ],
+      },
     ],
   }, now);
   assert.equal(quotas.grok.remaining, 67);
@@ -118,8 +130,22 @@ test('quotas keep only Grok, Trae CN and Copilot figures', () => {
   assert.equal(quotas.copilot.available, 5156.7);
   assert.equal(quotas.copilot.used, 843.3);
   assert.equal(quotas.copilot.limit, 6000);
+  assert.deepEqual(quotas.opencodeGo.rows.map((item) => item.key), ['5h', '7d', 'month']);
+  assert.equal(quotas.opencodeGo.rows[0].used, 0);
+  assert.equal(quotas.opencodeGo.rows[0].remaining, 100);
+  assert.equal(quotas.opencodeGo.rows[0].pace, undefined);
+  assert.equal(quotas.opencodeGo.rows[1].used, 9);
+  assert.equal(quotas.opencodeGo.rows[1].remaining, 91);
+  assert.equal(quotas.opencodeGo.rows[1].pace, 5.3);
+  assert.equal(quotas.opencodeGo.rows[1].paceAt, 85.7);
+  assert.equal(quotas.opencodeGo.rows[2].used, 51);
+  assert.equal(quotas.opencodeGo.rows[2].remaining, 49);
+  assert.equal(quotas.opencodeGo.rows[2].pace, 39);
+  assert.equal(quotas.opencodeGo.rows[2].paceAt, 10);
   const encoded = JSON.stringify(quotas);
   for (const secret of Object.values(SECRET)) assert.equal(encoded.includes(secret), false, 'secret leaked');
+  assert.equal(encoded.includes('spendWhy'), false);
+  assert.equal(encoded.includes('secret-pin'), false);
 });
 
 test('redaction keeps tokens and drops prompt, account, path, and error text', () => {
@@ -382,6 +408,27 @@ test('snapshot required makes the route stream take a new snapshot', async () =>
   }
 });
 
+test('a reset cancels the upstream route stream before reconnecting', async () => {
+  let streamClosed = false;
+  const fake = await listen((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('event: reset\ndata: {"error":"snapshot_required"}\n\n');
+    res.on('close', () => {
+      streamClosed = true;
+    });
+  });
+  const client = new MagpieClient(fake.url);
+  try {
+    await assert.rejects(
+      client.routeEvents('epoch:1', undefined, (event) => event.event === 'reset' ? 'reset' : undefined),
+      (error) => error instanceof MagpieError && error.code === 'snapshot_required',
+    );
+    await waitFor(() => streamClosed, 1000);
+  } finally {
+    fake.close();
+  }
+});
+
 test('the public API requires the token and does not leak magpie fields', async () => {
   const seenHeaders = [];
   const summary = (period, calls) => ({
@@ -527,12 +574,22 @@ test('the public API requires the token and does not leak magpie fields', async 
     if (url.pathname === '/v1/magpie/quotas') {
       sendJson(res, 200, {
         object: 'list',
-        data: [{
-          provider: 'grok',
-          user: SECRET.email,
-          error: SECRET.error,
-          windows: [{ name: '7 days', used: 33, remaining: 67, resetsAt: '2026-12-18T08:00:00Z' }],
-        }],
+        data: [
+          {
+            provider: 'grok',
+            user: SECRET.email,
+            error: SECRET.error,
+            windows: [{ name: '7 days', used: 33, remaining: 67, resetsAt: '2026-12-18T08:00:00Z' }],
+          },
+          {
+            provider: 'opencode-go',
+            windows: [
+              { name: '5 hours', used: 0, remaining: 100 },
+              { name: '7 days', used: 9, remaining: 91 },
+              { name: 'Month', used: 51, remaining: 49 },
+            ],
+          },
+        ],
       });
       return;
     }
@@ -556,6 +613,7 @@ test('the public API requires the token and does not leak magpie fields', async 
       const snap = app.store.snapshot();
       return snap.models.length === 1
         && snap.quotas?.grok?.remaining === 67
+        && snap.quotas?.opencodeGo?.rows?.length === 3
         && snap.usage.summaries.today?.calls === 53
         && snap.usage.summaries['7d']
         && snap.usage.summaries['30d']

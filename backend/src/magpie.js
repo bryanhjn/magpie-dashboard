@@ -88,14 +88,20 @@ export async function readSSE(body, onEvent, signal) {
   const decoder = new TextDecoder();
   let buffer = '';
   let pendingCR = false;
+  let finished = false;
+  let cancelPromise = null;
   const cancel = () => {
-    reader.cancel().catch(() => {});
+    if (!cancelPromise) cancelPromise = reader.cancel().catch(() => {});
+    return cancelPromise;
   };
   if (signal) signal.addEventListener('abort', cancel, { once: true });
   try {
     while (!signal?.aborted) {
       const { value, done } = await reader.read();
-      if (done) return;
+      if (done) {
+        finished = true;
+        return;
+      }
       let chunk = decoder.decode(value, { stream: true });
       if (pendingCR) {
         chunk = '\r' + chunk;
@@ -120,6 +126,8 @@ export async function readSSE(body, onEvent, signal) {
     }
   } finally {
     if (signal) signal.removeEventListener('abort', cancel);
+    if (!finished || cancelPromise) await cancel();
+    reader.releaseLock();
   }
 }
 

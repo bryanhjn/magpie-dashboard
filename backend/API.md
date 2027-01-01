@@ -33,7 +33,7 @@
 | 在途路由 | `GET /v1/magpie/route-events/snapshot`，再 SSE `GET /v1/magpie/route-events?after=<cursor>` | 长连接。断线、`409` 或 `event: reset` 时重新快照 |
 | 并发计数 | `GET /v1/magpie/concurrency` | 约 1 秒 |
 | 进行中的上下文 | `GET /v1/magpie/trace` | 约 1 秒。只留 token、窗口和比例 |
-| 账号额度 | `GET /v1/magpie/quotas` | 约 60 秒。只留 Grok、Trae CN 和 Copilot |
+| 账号额度 | `GET /v1/magpie/quotas` | 约 60 秒。只留 Grok、Trae CN、OpenCode Go 和 Copilot |
 | 新完成的请求 | `GET /v1/magpie/usage/requests?cursor=now`，之后用返回的 `next_cursor` | 约 2 秒 |
 | 今天 / 7 天 / 30 天 | `GET /v1/magpie/usage/requests?period=`（账本合计与 series，含其他电脑同步来的调用） | 约 15 秒 |
 | 全部用量 | 同上，`period=all` | 约 60 秒 |
@@ -63,7 +63,7 @@
 | GET | `/api/context` | 进行中的上下文占用 |
 | GET | `/api/concurrency` | 并发计数 |
 | GET | `/api/models` | `{ "models": [ ... ] }` |
-| GET | `/api/quotas` | Grok、Trae CN、Copilot 的额度摘要 |
+| GET | `/api/quotas` | Grok、Trae CN、OpenCode Go、Copilot 的额度摘要 |
 | GET | `/api/usage` | 今天、`7d`、`30d`、`all` 汇总 |
 | GET | `/api/usage/requests` | 最近最多 200 条新完成请求 |
 
@@ -95,11 +95,18 @@
     "total": { "available": 2388.15, "used": 3711.85, "limit": 6100 },
     "rows": [{ "name": "初霜二八", "available": 1419.78, "used": 1980.22, "limit": 3400 }]
   },
+  "opencodeGo": {
+    "rows": [
+      { "key": "5h", "used": 0, "remaining": 100 },
+      { "key": "7d", "used": 9, "remaining": 91, "pace": 5.3, "paceAt": 85.7, "resetsAt": "2026-12-28T00:00:00.000Z" },
+      { "key": "month", "used": 51, "remaining": 49, "pace": 39, "paceAt": 10, "resetsAt": "2027-01-03T05:59:11.000Z" }
+    ]
+  },
   "copilot": { "available": 5156.7, "used": 843.3, "limit": 6000, "resetsAt": "2027-01-01T00:00:00.000Z" }
 }
 ```
 
-`grok.pace` / `copilot.pace` 按「剩余」口径给出：窗口时间已走过的百分比减去已用百分比。正数表示比平均多剩，负数表示花得比平均快（与 Magpie `QuotaWindow.Pace` 符号相反）。`paceAt` 是平均进度线在剩余条上的位置（100 − 已过时间占比）。Copilot 的窗口名不带长度，按月窗口（上个月同日到重置时刻）计算。Trae CN 的 `available` / `used` 是积分，分母用 `limit`；Copilot 的 `available` / `used` 是 Premium 请求数，分母用 `limit`。Trae CN 的账号名来自显示名，邮箱和错误原文不外传。没有数据时对应字段是 `null`。
+`grok.pace` / `opencodeGo.rows[].pace` / `copilot.pace` 按「剩余」口径给出：窗口时间已走过的百分比减去已用百分比。正数表示比平均多剩，负数表示花得比平均快（与 Magpie `QuotaWindow.Pace` 符号相反）。`paceAt` 是平均进度线在剩余条上的位置（100 − 已过时间占比）；OpenCode Go 与 Grok 一样按剩余条显示，前端把 `remaining` 作为进度条填充和百分比，配速线直接用 `paceAt`。Copilot 的窗口名不带长度，按月窗口（上个月同日到重置时刻）计算；OpenCode Go 的 `month` 同理，`7d` 是 7 天窗口，`5h` 是 5 小时滚动窗口（空闲时没有 `resetsAt`，也就没有 `pace` / `paceAt`）。Trae CN 的 `available` / `used` 是积分，分母用 `limit`；Copilot 的 `available` / `used` 是 Premium 请求数，分母用 `limit`；OpenCode Go 的 `used` / `remaining` 是 0–100 的百分比。Trae CN 的账号名来自显示名，邮箱和错误原文不外传。没有数据时对应字段是 `null`。
 
 并发只含三个数字：`requests`、`waiting`、`tools`。
 

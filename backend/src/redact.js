@@ -194,7 +194,7 @@ export function publicConcurrency(body) {
   };
 }
 
-const QUOTA_PROVIDERS = new Set(['grok', 'trae-cn', 'trae', 'copilot']);
+const QUOTA_PROVIDERS = new Set(['grok', 'trae-cn', 'trae', 'opencode-go', 'copilot']);
 
 function quotaProvider(card) {
   const id = typeof card?.provider === 'string' ? card.provider.trim().toLowerCase() : '';
@@ -362,7 +362,38 @@ function quotaCopilot(card, at) {
   };
 }
 
-// 只重建 Grok / Trae CN / Copilot 三家的额度，不带邮箱、错误原文和供应商明细。
+// OpenCode Go 是套餐限额（plan），没有金额和账号行：5 小时、7 天、月度三个窗口。
+// 只留已用/剩余百分比和配速，不带套餐名、spendWhy、pin 等原始字段。
+// 5 小时是滚动窗口，空闲时 Magpie 不给 resetsAt，此时没有配速线与 pace。
+function quotaOpenCodeGo(card, at) {
+  if (!card) return null;
+  const windows = Array.isArray(card.windows) ? card.windows : [];
+  const specs = [
+    { key: '5h', match: /^5\s*hours?$/i },
+    { key: '7d', match: /^7\s*days?$/i },
+    { key: 'month', match: /^month(?:ly)?$/i, month: true },
+  ];
+  let seen = false;
+  const rows = specs.map((spec) => {
+    const window = windows.find((item) => item && spec.match.test(String(item.name || '').trim()));
+    if (!window) return { key: spec.key };
+    seen = true;
+    const used = quotaNumber(window.used);
+    const remaining = quotaNumber(window.remaining) ?? (used === null ? null : 100 - used);
+    const pace = quotaPace(window, at, spec.month ? quotaMonthSpan(window) : 0);
+    return {
+      key: spec.key,
+      used: quotaRound(used, 1),
+      remaining: quotaRound(remaining, 1),
+      pace: pace?.pace,
+      paceAt: pace?.at,
+      resetsAt: quotaTime(window.resetsAt),
+    };
+  });
+  return seen ? { rows } : null;
+}
+
+// 只重建 Grok / Trae CN / OpenCode Go / Copilot 的额度，不带邮箱、错误原文和供应商明细。
 export function publicQuotas(body, now = Date.now()) {
   const cards = body && Array.isArray(body.data) ? body.data : [];
   const at = Number.isFinite(now) ? now : Date.now();
@@ -376,6 +407,7 @@ export function publicQuotas(body, now = Date.now()) {
     updated: new Date(readAt || at).toISOString(),
     grok: quotaGrok(cards.find((card) => quotaProvider(card) === 'grok'), at),
     trae: quotaTrae(traeCards),
+    opencodeGo: quotaOpenCodeGo(cards.find((card) => quotaProvider(card) === 'opencode-go'), at),
     copilot: quotaCopilot(cards.find((card) => quotaProvider(card) === 'copilot'), at),
   };
 }
